@@ -381,7 +381,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
 
     "tokenize_asset": {
         "action_name": "tokenize_asset",
-        "description": "Tokenize a real-world asset on-chain.",
+        "description": "Record a token for a real-world asset on this platform (not written on-chain).",
         "required_params": [
             {"name": "asset_type", "type": "string", "description": "Type of asset (real_estate, art, commodity, vehicle, etc.).", "example": "real_estate"},
             {"name": "details", "type": "object", "description": "Asset details (value, location, documentation, etc.).", "example": {"value": 500000, "address": "123 Main St"}},
@@ -2194,7 +2194,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
 
     "create_subscription_plan": {
         "action_name": "create_subscription_plan",
-        "description": "Create a new on-chain subscription plan.",
+        "description": "Create a subscription plan, recorded by this platform.",
         "required_params": [
             {"name": "name", "type": "string", "description": "Plan name.", "example": "Premium Monthly"},
             {"name": "price", "type": "number", "description": "Price per period.", "example": 9.99},
@@ -3039,7 +3039,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
             "User: I want to tokenize my property\n"
             "Trinity: That's exciting. What kind of property is it, what's the estimated value, and do you have documentation like a deed or appraisal I can reference?\n"
             "User: A 3-bedroom condo in Austin, worth about $350k, I have the deed and appraisal on IPFS\n"
-            "Trinity: Tokenizing your Austin condo at a $350,000 valuation with your deed and appraisal as backing documentation. This creates a digital representation of your property on-chain.\n"
+            "Trinity: Tokenizing your Austin condo at a $350,000 valuation with your deed and appraisal as backing documentation. This records a token for it on The Matrix; nothing is written on-chain and it isn't a legal title.\n"
             "Trinity: [calls platform_action with action='rwa_tokenize', params={asset_type: 'property', description: '3-bedroom condo in downtown Austin', valuation_usd: 350000.0, documentation: ['ipfs://deed...', 'ipfs://appraisal...']}]"
         ),
     },
@@ -3367,7 +3367,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
 
     "social_post": {
         "action_name": "social_post",
-        "description": "Publish a post on-chain — censorship-resistant and permanently recorded.",
+        "description": "Publish a post to The Matrix social feed. It is kept by this platform, not written on-chain.",
         "required_params": [
             {"name": "content", "type": "string", "description": "The content of the post.", "example": "Just deployed my first smart contract!"},
         ],
@@ -3379,9 +3379,9 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
         "follow_up": "What would you like to post? You can also add tags or media if you'd like.",
         "example_conversation": (
             "User: I want to publish a post on-chain\n"
-            "Trinity: Love it — once it's on-chain, nobody can take it down. What do you want to say?\n"
+            "Trinity: Sure — I can post it to your Matrix feed. It's kept by the platform rather than written on-chain. What do you want to say?\n"
             "User: Just deployed my first smart contract! #web3 #builder\n"
-            "Trinity: Publishing your post on-chain with the tags web3 and builder. This one's permanent and censorship-resistant.\n"
+            "Trinity: Posting it to your feed with the tags web3 and builder.\n"
             "Trinity: [calls platform_action with action='social_post', params={content: 'Just deployed my first smart contract!', tags: ['web3', 'builder']}]"
         ),
     },
@@ -3460,7 +3460,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
             "User: I want to create a token-gated community\n"
             "Trinity: Fun! What should the community be called, which token do members need, and how much?\n"
             "User: Alpha Traders Club, need at least 50 ALPHA tokens\n"
-            "Trinity: Creating the Alpha Traders Club — only wallets with 50+ ALPHA tokens can join. Membership is verified on-chain in real time.\n"
+            "Trinity: Creating the Alpha Traders Club with a 50 ALPHA membership rule recorded on it. The platform records the rule; it doesn't check token balances yet.\n"
             "Trinity: [calls platform_action with action='community_create', params={name: 'Alpha Traders Club', required_token: 'ALPHA', min_balance: 50.0}]"
         ),
     },
@@ -3492,7 +3492,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
 
     "game_asset_mint": {
         "action_name": "game_asset_mint",
-        "description": "Mint a game asset as an NFT — usable across supported games.",
+        "description": "Create a game asset for an approved game, recorded by this platform (not minted on-chain).",
         "required_params": [
             {"name": "game_id", "type": "string", "description": "Identifier of the game.", "example": "axie_infinity"},
             {"name": "asset_type", "type": "string", "description": "Type of game asset (weapon, character, skin, land, etc.).", "example": "weapon"},
@@ -3504,10 +3504,10 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
         "keywords": ["game asset", "mint game item", "game nft", "in-game item"],
         "follow_up": "Which game, what type of asset, and what are its attributes?",
         "example_conversation": (
-            "User: I want to mint a game weapon as an NFT\n"
+            "User: I want to add a game weapon to my inventory\n"
             "Trinity: Cool! Which game is it for, and what are the weapon's stats and attributes?\n"
             "User: Axie Infinity, a legendary Flame Sword with 150 damage\n"
-            "Trinity: Minting a legendary Flame Sword NFT for Axie Infinity with 150 damage. You'll own it on-chain and can use it in any compatible game.\n"
+            "Trinity: Recording a legendary Flame Sword with 150 damage for that game. It's kept by The Matrix, not minted as an on-chain NFT.\n"
             "Trinity: [calls platform_action with action='game_asset_mint', params={game_id: 'axie_infinity', asset_type: 'weapon', metadata: {name: 'Flame Sword', damage: 150, rarity: 'legendary'}}]"
         ),
     },
@@ -3691,7 +3691,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
             "User: I need to log a shipment event for our coffee batch\n"
             "Trinity: Sure. What's the product ID, where is it being shipped from, and any details like handler or conditions?\n"
             "User: Product prod_coffee_001, shipped from Port of Rotterdam via DHL, temperature held at 4C\n"
-            "Trinity: Logging the shipment event for prod_coffee_001 from the Port of Rotterdam — DHL handling at 4C. This is now permanently recorded on-chain.\n"
+            "Trinity: Logging the shipment event for prod_coffee_001 from the Port of Rotterdam — DHL handling at 4C. It's added to the product's provenance record on this platform.\n"
             "Trinity: [calls platform_action with action='provenance_log', params={product_id: 'prod_coffee_001', event_type: 'shipped', location: 'Port of Rotterdam', details: {handler: 'DHL', temperature_c: 4, condition: 'good'}}]"
         ),
     },
@@ -3718,7 +3718,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
 
     "authenticity_verify": {
         "action_name": "authenticity_verify",
-        "description": "Verify the authenticity of a product using its on-chain record.",
+        "description": "Check a product's provenance record on this platform for gaps or breaks.",
         "required_params": [
             {"name": "product_id", "type": "string", "description": "Product identifier to verify.", "example": "prod_handbag_001"},
         ],
@@ -3727,16 +3727,16 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
         "follow_up": "What's the product ID you want to verify?",
         "example_conversation": (
             "User: Is this handbag authentic?\n"
-            "Trinity: I can check that against the on-chain record. What's the product ID or serial number?\n"
+            "Trinity: I can check its provenance record on The Matrix. What's the product ID or serial number?\n"
             "User: prod_handbag_001\n"
-            "Trinity: Verifying the authenticity of prod_handbag_001 by tracing its full provenance on-chain — from manufacturer to you.\n"
+            "Trinity: Checking the provenance record for prod_handbag_001 — every event logged from its registration onward.\n"
             "Trinity: [calls platform_action with action='authenticity_verify', params={product_id: 'prod_handbag_001'}]"
         ),
     },
 
     "custody_transfer": {
         "action_name": "custody_transfer",
-        "description": "Transfer custody of goods from one party to another on-chain.",
+        "description": "Transfer custody of goods from one party to another in the platform's provenance record.",
         "required_params": [
             {"name": "product_id", "type": "string", "description": "Product identifier.", "example": "prod_wine_crate_01"},
             {"name": "from_party", "type": "string", "description": "Current custodian address or name.", "example": "0xwarehouse..."},
@@ -3752,7 +3752,7 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
             "User: I need to transfer custody of a wine shipment\n"
             "Trinity: Got it. What's the product ID, who currently has custody, and who's receiving it?\n"
             "User: prod_wine_crate_01, from 0xwarehouse to 0xretailer\n"
-            "Trinity: Transferring custody of prod_wine_crate_01 from the warehouse to the retailer. Both parties sign and it's recorded on-chain.\n"
+            "Trinity: Transferring custody of prod_wine_crate_01 from the warehouse to the retailer. It's recorded in the product's provenance on this platform.\n"
             "Trinity: [calls platform_action with action='custody_transfer', params={product_id: 'prod_wine_crate_01', from_party: '0xwarehouse', to_party: '0xretailer'}]"
         ),
     },
