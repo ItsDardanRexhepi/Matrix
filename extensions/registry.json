@@ -70,7 +70,7 @@
         "pyth_pull_price"
       ],
       "icon": "chart.bar.xaxis",
-      "available": true,
+      "available": false,
       "capability_count": 3
     },
     {
@@ -270,7 +270,7 @@
         "query_remote_chain"
       ],
       "icon": "arrow.left.arrow.right",
-      "available": true,
+      "available": false,
       "capability_count": 2
     },
     {

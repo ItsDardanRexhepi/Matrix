@@ -42,8 +42,8 @@
         },
         "category": {
           "type": "string",
-          "enum": ["core", "finance", "creative", "governance", "commerce", "identity", "legal", "security", "data"],
-          "description": "Component category for grouping in the UI"
+          "enum": ["contracts", "defi", "defi_advanced", "nft", "nft_finance", "identity", "governance", "social", "creator", "payments", "bridging", "staking", "privacy", "oracles", "storage", "compute", "real_world", "markets", "security", "gaming", "infra"],
+          "description": "Component category for grouping in the UI: a category id in runtime/capabilities/catalog.py CATEGORIES"
         },
         "min_tier": {
           "type": "string",
