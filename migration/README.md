@@ -46,9 +46,20 @@ python3 -m migration.migrate --source /path/to/project --detect
 python3 -m migration.migrate --source /path/to/project [--framework auto] [--workspace .]
 ```
 
+Detection tries AutoGPT (`ai_settings.yaml`), then OpenAI (a JSON assistant
+object, a list of them, or the saved `GET /v1/assistants` list response),
+then CrewAI (its `config/agents.yaml`, or Python importing `crewai`), then
+LangChain, and falls back to a generic JSON or YAML definition. Python
+source is parsed, never run. A source that is not a directory, or in which
+no agent definition was found, is an error and nothing is written.
+
 Each imported agent is written to `<workspace>/agents/<name>/` as
 `identity.md` and `import_meta.json`, plus `tools.json` when it had tools.
 Skills that come with it are written to `<workspace>/skills/<skill>.yaml`,
 and the gateway loads every YAML file in `skills/` as a tool the agents can
-call, so read those before you start the gateway. `base.py` holds what the
-five share.
+call, so read those before you start the gateway. The gateway reads
+`agents/<name>/identity.md` as that agent's prompt, so an import never
+writes over Trinity, Neo or Morpheus, a packaged skill, or an agent or skill
+file it did not write: it uses `<name>_imported` (or `<name>_2` for a second
+agent of one name) and says so in the warnings. Names are reduced to
+lowercase letters, digits, `_` and `-`. `base.py` holds what the five share.

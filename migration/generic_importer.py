@@ -74,6 +74,7 @@ class GenericImporter(BaseImporter):
                 system_prompt="Imported agent. Configure system prompt in identity.md.",
                 source_framework="generic",
                 warnings=["No agent definitions found in config files"],
+                placeholder=True,
             ))
 
         return agents
@@ -81,25 +82,29 @@ class GenericImporter(BaseImporter):
     def _parse_config(self, data: any, filename: str) -> list[ImportedAgent]:
         """Parse a generic config (dict or list of dicts)."""
         if isinstance(data, dict):
-            # Check if it's a single agent def
-            if any(k in data for k in ["system_prompt", "instructions", "name"]):
-                agent = self._convert_agent(data, filename)
-                return [agent] if agent else []
-
-            # Check if it has an agents list
-            if "agents" in data:
+            # An agents list or mapping first: a file such as
+            # {"name": "my crew", "agents": [...]} defines its agents, not one
+            # agent named after the file. (A single-agent check ran first and
+            # made such a file one agent with no prompt.)
+            if isinstance(data.get("agents"), (list, dict)):
                 agents_data = data["agents"]
                 if isinstance(agents_data, list):
-                    return [a for d in agents_data if (a := self._convert_agent(d, filename))]
+                    return [a for d in agents_data
+                            if isinstance(d, dict) and (a := self._convert_agent(d, filename))]
                 elif isinstance(agents_data, dict):
                     results = []
                     for name, cfg in agents_data.items():
                         if isinstance(cfg, dict):
-                            cfg.setdefault("name", name)
+                            cfg = {"name": name, **cfg}
                             agent = self._convert_agent(cfg, filename)
                             if agent:
                                 results.append(agent)
                     return results
+
+            # A single agent definition
+            if any(k in data for k in ["system_prompt", "instructions", "name"]):
+                agent = self._convert_agent(data, filename)
+                return [agent] if agent else []
 
         elif isinstance(data, list):
             return [a for d in data if isinstance(d, dict) and (a := self._convert_agent(d, filename))]
@@ -115,8 +120,11 @@ class GenericImporter(BaseImporter):
             data.get("system_prompt")
             or data.get("instructions")
             or data.get("prompt")
-            or data.get("description", "")
+            or data.get("description")
+            or ""
         )
+        if not isinstance(system_prompt, str):
+            system_prompt = json.dumps(system_prompt, default=str)
 
         # Parse tools
         tools = []
@@ -126,11 +134,13 @@ class GenericImporter(BaseImporter):
             for tool in raw_tools:
                 if isinstance(tool, str):
                     tools.append({"name": tool, "source": "generic"})
-                elif isinstance(tool, dict):
+                elif isinstance(tool, dict) and tool.get("name"):
                     tools.append(tool)
+                elif isinstance(tool, dict):
+                    warnings.append(f"A tool with no name was skipped: {json.dumps(tool, default=str)[:80]}")
 
         # Determine role
-        role = data.get("role", "execution")
+        role = str(data.get("role") or "execution")
         if role not in ("execution", "conversation", "guidance"):
             if any(kw in role.lower() for kw in ["chat", "converse", "talk"]):
                 role = "conversation"
@@ -153,7 +163,7 @@ class GenericImporter(BaseImporter):
             system_prompt=system_prompt or f"Imported agent: {name}",
             tools=tools,
             skills=skills,
-            source_framework=data.get("framework", "generic"),
+            source_framework=str(data.get("framework") or "generic"),
             source_config=data,
             warnings=warnings,
         )

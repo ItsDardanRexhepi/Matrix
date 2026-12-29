@@ -32,12 +32,17 @@ IMPORTERS = {
 }
 
 
+#: The order auto-detection tries the frameworks in: the most specific sign
+#: first. AutoGPT's ai_settings.yaml and an assistant JSON object name one
+#: framework; a CrewAI project usually imports LangChain too (its LLMs and
+#: tools), so CrewAI is tried before LangChain, which used to claim it.
+DETECTION_ORDER = ("autogpt", "openai", "crewai", "langchain")
+
+
 def detect_framework(source_path: str, workspace: str = ".") -> str | None:
     """Auto-detect which framework a project uses."""
-    for name, cls in IMPORTERS.items():
-        if name == "generic":
-            continue
-        importer = cls(workspace)
+    for name in DETECTION_ORDER:
+        importer = IMPORTERS[name](workspace)
         if importer.detect(source_path):
             return name
 
@@ -58,8 +63,15 @@ def run_import(source_path: str, framework: str = "auto", workspace: str = ".") 
         workspace: The Matrix workspace directory
 
     Returns:
-        dict with import results
+        dict with import results, or ``{"error": ...}``. A source that is not
+        a directory, or one in which the importer found no agent definition,
+        is an error and nothing is written: the importers' stand-in agent
+        ("Configure system prompt in identity.md") used to be written as if
+        it had been imported, so a mistyped path reported one agent imported.
     """
+    if not Path(source_path).is_dir():
+        return {"error": f"Source is not a directory: {source_path}"}
+
     if framework == "auto":
         detected = detect_framework(source_path, workspace)
         if not detected:
@@ -73,7 +85,9 @@ def run_import(source_path: str, framework: str = "auto", workspace: str = ".") 
     importer_cls = IMPORTERS[framework]
     importer = importer_cls(workspace)
 
-    agents = importer.import_agents(source_path)
+    agents = [a for a in importer.import_agents(source_path) if not a.placeholder]
+    if not agents:
+        return {"error": f"No {framework} agent definitions found in {source_path}"}
     paths = []
     for agent in agents:
         path = importer.write_agent(agent)

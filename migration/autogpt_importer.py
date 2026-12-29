@@ -56,6 +56,7 @@ class AutoGPTImporter(BaseImporter):
                 system_prompt="Imported AutoGPT agent. Configure in identity.md.",
                 source_framework="autogpt",
                 warnings=["No ai_settings.yaml found — created default agent"],
+                placeholder=True,
             ))
 
         return agents
@@ -76,9 +77,13 @@ class AutoGPTImporter(BaseImporter):
         if not isinstance(data, dict):
             return None
 
-        ai_name = data.get("ai_name", "autogpt_agent").lower().replace(" ", "_")
-        ai_role = data.get("ai_role", "")
-        ai_goals = data.get("ai_goals", [])
+        ai_name = str(data.get("ai_name") or "autogpt_agent").lower().replace(" ", "_")
+        ai_role = str(data.get("ai_role") or "").strip()
+        ai_goals = data.get("ai_goals") or []
+        if isinstance(ai_goals, str):
+            ai_goals = [ai_goals]  # one goal, not one goal per character
+        elif not isinstance(ai_goals, list):
+            ai_goals = [str(ai_goals)]
 
         # Build system prompt from AutoGPT settings
         prompt_parts = []
@@ -102,8 +107,8 @@ class AutoGPTImporter(BaseImporter):
         warnings = []
         # Check for plugins
         plugins_dir = settings_path.parent / "plugins"
-        if plugins_dir.exists():
-            for plugin in plugins_dir.iterdir():
+        if plugins_dir.is_dir():
+            for plugin in sorted(plugins_dir.iterdir()):
                 warnings.append(f"AutoGPT plugin '{plugin.name}' needs manual migration")
 
         return ImportedAgent(
