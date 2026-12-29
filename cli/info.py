@@ -117,20 +117,45 @@ def cmd_config(args) -> None:
 
     config = json.loads(CONFIG_FILE.read_text())
 
-    # Redact secrets
-    def redact(obj):
-        if isinstance(obj, dict):
-            return {
-                k: "***" if any(s in k.lower() for s in ["key", "secret", "password", "private"]) and isinstance(v, str) and v
-                else redact(v)
-                for k, v in obj.items()
-            }
-        if isinstance(obj, list):
-            return [redact(v) for v in obj]
-        return obj
+    print(json.dumps(redact_config(config), indent=2))
 
-    redacted = redact(config)
-    print(json.dumps(redacted, indent=2))
+
+#: Words that, anywhere in a setting's name, have always had it hidden.
+_HIDDEN_WORDS = ("key", "secret", "password", "private")
+
+
+def _is_hidden(name: str) -> bool:
+    """Is the setting called *name* hidden by `matrix config`?
+
+    What the platform itself calls a secret (runtime/config/validation.py
+    is_secret_shaped: bot and auth tokens, SMTP passwords, webhook URLs and
+    the rest), and every name the command has always hidden. Matching words
+    alone let `bot_token`, `auth_token`, `access_token`, `bearer_token`,
+    `smtp_pass` and the Discord and Slack webhook URLs through in the clear.
+    """
+    from runtime.config.validation import is_secret_shaped
+
+    lowered = str(name).lower()
+    return is_secret_shaped(lowered) or any(word in lowered for word in _HIDDEN_WORDS)
+
+
+def redact_config(obj):
+    """*obj* with the value of every secret setting replaced by ``***``.
+
+    A secret held as a list is hidden whole. An empty value is left as it
+    is, so the output still says what is unset.
+    """
+    if isinstance(obj, dict):
+        out = {}
+        for k, v in obj.items():
+            if _is_hidden(k) and isinstance(v, (str, list)) and v:
+                out[k] = "***"
+            else:
+                out[k] = redact_config(v)
+        return out
+    if isinstance(obj, list):
+        return [redact_config(v) for v in obj]
+    return obj
 
 
 # ── Register ─────────────────────────────────────────────────────────────────
