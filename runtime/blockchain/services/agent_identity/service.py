@@ -388,21 +388,40 @@ class AgentIdentityService:
     async def verify_inference(
         self, agent_id: str, input_hash: str, output_hash: str, model_id: str = "",
     ) -> dict[str, Any]:
-        """Verify an AI inference result on-chain."""
-        verify_id = f"ivf_{uuid.uuid4().hex[:16]}"
-        now = int(time.time())
-        record: dict[str, Any] = {
-            "id": verify_id,
-            "status": "verified",
+        """Refuses. The platform keeps nothing an inference could be checked against.
+
+        This used to answer ``{"status": "verified", "valid": True}`` for any
+        agent and any pair of hashes, without looking anything up: no record of
+        an inference, a model's outputs or an attestation over them exists here,
+        so a tampered output and an honest one got the same "valid".
+
+        RE-ENABLE BAR: a stored, signed record of the inference (or a
+        verifiable computation proof) that this reads, with a test where a
+        tampered output hash is answered invalid. Pinned by
+        tests/test_an_inference_nobody_checked_is_not_verified.py.
+        """
+        logger.warning(
+            "verify_inference refused for agent %s — no inference record or "
+            "proof exists to check against; no verdict given",
+            agent_id,
+        )
+        return {
+            "status": "error",
+            "error_category": "not_implemented",
+            "error": "inference_verification_not_implemented",
+            "success": False,
+            "message": (
+                "Inference verification is not available. The platform keeps no "
+                "record or proof of a model's outputs to check this one against, "
+                "so it cannot say whether the result is authentic."
+            ),
             "agent_id": agent_id,
+            "model_id": model_id,
             "input_hash": input_hash,
             "output_hash": output_hash,
-            "model_id": model_id,
-            "valid": True,
-            "verified_at": now,
+            "verified": False,
+            "valid": None,
         }
-        logger.info("Inference verified: id=%s", verify_id)
-        return record
 
     async def sell_training_data(
         self, seller: str, buyer: str, dataset_id: str, price: float, sample_count: int = 0,

@@ -4026,21 +4026,22 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
     },
 
     "ai_inference_verify": {
-        "action_name": "ai_inference_verify",
-        "description": "Verify that an AI inference result is authentic and untampered.",
-        "required_params": [
-            {"name": "inference_id", "type": "string", "description": "ID of the inference result to verify.", "example": "inf_result_001"},
-            {"name": "expected_model", "type": "string", "description": "The model that should have produced the result.", "example": "model_sentiment_v3"},
-        ],
-        "optional_params": [],
+        "unavailable": True,
+        "description": (
+            # DEFECT HISTORY, kept beside the code it protects.
+            #
+            #   `AgentIdentityService.verify_inference` answered 'verified' and
+            #   `valid: True` for any hashes without checking anything, and this
+            #   guide had the model promise "I'll check the cryptographic
+            #   attestation" — there is none.
+            #
+            # RE-ENABLE BAR: a stored, signed inference record or proof that the
+            # check reads, and a test where a tampered output is answered invalid.
+            "NOT AVAILABLE — The Matrix keeps no record or proof of a model's outputs, so it cannot verify whether an inference result is authentic."
+        ),
         "keywords": ["verify inference", "ai verification", "model output proof"],
-        "follow_up": "What's the inference ID and which model was supposed to produce the result?",
-        "example_conversation": (
-            "User: I need to verify an AI model output is legitimate\n"
-            "Trinity: I'll check its provenance. What's the inference ID and which model should have generated it?\n"
-            "User: Inference inf_result_001, should be from model_sentiment_v3\n"
-            "Trinity: Verifying inference inf_result_001 came from model_sentiment_v3 and hasn't been tampered with. I'll check the cryptographic attestation.\n"
-            "Trinity: [calls platform_action with action='ai_inference_verify', params={inference_id: 'inf_result_001', expected_model: 'model_sentiment_v3'}]"
+        "follow_up": (
+            "I can't verify that inference — The Matrix keeps no record or proof of model outputs to check it against, so any answer I gave would be a guess."
         ),
     },
 

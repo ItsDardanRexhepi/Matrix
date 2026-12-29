@@ -63,7 +63,7 @@ async def _intent_enrichments(text: str) -> list[str]:
 
 
 def test_the_inventory_is_what_the_measurement_found():
-    """21 entries, and the `unavailable` set is EXACTLY the no-`action_name`
+    """22 entries, and the `unavailable` set is EXACTLY the no-`action_name`
     set. If they ever diverge, one of the two halves of the idiom was applied
     without the other. (16 until create_attestation, revoke_attestation and
     batch_attest were refused at every door that dispatches them —
@@ -71,10 +71,12 @@ def test_the_inventory_is_what_the_measurement_found():
     zk_proof_generate stopped inventing proofs —
     tests/test_a_zero_knowledge_proof_is_not_invented.py; 20 until
     message_encrypt stopped reporting messages it never sent —
-    tests/test_an_encrypted_message_nobody_sent_is_not_reported_sent.py.)"""
+    tests/test_an_encrypted_message_nobody_sent_is_not_reported_sent.py; 21
+    until ai_inference_verify stopped calling every inference valid —
+    tests/test_an_inference_nobody_checked_is_not_verified.py.)"""
     missing_name = {a for a, g in INTENT_ACTION_MAP.items() if "action_name" not in g}
 
-    assert len(UNAVAILABLE) == 21
+    assert len(UNAVAILABLE) == 22
     assert set(UNAVAILABLE) == missing_name
 
 

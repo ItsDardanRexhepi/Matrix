@@ -29,8 +29,9 @@ pass because each needs its own adjudication: fundraising's
 buy_carbon_credit / buy_renewable_cert / invest_green_bond, and
 ip_royalties.RoyaltyDistribution.claim (all four in
 tests/test_uuid_mint_fabrication_shape.py's inventory). A different axis in a
-sibling method: agent_identity.verify_inference answers `verified` and
-`valid: True` without checking anything.
+sibling method: agent_identity.verify_inference answered `verified` and
+`valid: True` without checking anything (now refused:
+tests/test_an_inference_nobody_checked_is_not_verified.py).
 """
 
 from __future__ import annotations
