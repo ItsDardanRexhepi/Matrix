@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import uuid
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -51,11 +52,16 @@ class ApprovalDecision:
     decided_at: float | None = None
     reason: str = ""
     request_id: str = ""
+    # The content hash of the bundle the owner was asked about. The deployer
+    # refuses a bundle whose hash differs, so an approval covers the files the
+    # summary named and not a later bundle of the same name and version.
+    content_hash: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "component_name": self.component_name,
             "version": self.version,
+            "content_hash": self.content_hash,
             "status": self.status.value,
             "decided_at": self.decided_at,
             "reason": self.reason,
@@ -98,12 +104,16 @@ class ApprovalGate:
         owner_wallet: str | None = None,
     ) -> ApprovalDecision:
         """Deliver an approval request to the owner and wait for a decision."""
-        request_id = f"approval_{bundle.component_name}_{bundle.version}_{int(time.time())}"
+        # A random suffix: two requests for one component in the same second
+        # had the same id, and the second replaced the first's pending decision.
+        request_id = (f"approval_{bundle.component_name}_{bundle.version}_"
+                      f"{int(time.time())}_{uuid.uuid4().hex[:8]}")
         decision = ApprovalDecision(
             component_name=bundle.component_name,
             version=bundle.version,
             status=ApprovalStatus.PENDING,
             request_id=request_id,
+            content_hash=bundle.content_hash,
         )
         self._pending[request_id] = decision
 
@@ -155,11 +165,20 @@ class ApprovalGate:
         decides which applies; this gate just forwards both. Returns the updated
         decision on success, or the still-PENDING decision (unchanged) if
         authorization fails.
+
+        Only a PENDING request can be approved: a request the owner rejected,
+        or one that expired, is returned unchanged and the owner verification
+        is not asked. (It used to be: a valid code turned a rejection into an
+        approval.)
         """
         decision = self._pending.get(request_id)
         if not decision:
             logger.warning("Unknown approval request: %s", request_id)
             return None
+        if decision.status != ApprovalStatus.PENDING:
+            logger.warning("Approval request %s is %s, not pending; not approved",
+                           request_id, decision.status.value)
+            return decision
         if self.owner is None:
             logger.error("No OwnerVerification configured — cannot approve.")
             return decision

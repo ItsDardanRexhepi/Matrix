@@ -2,8 +2,17 @@
 Component Deployer — writes approved components into the runtime service directory.
 
 Only deploys components that have:
-    1. Passed sanitization (is_clean == True)
-    2. Been approved by Dardan (ApprovalStatus.APPROVED)
+    1. Passed sanitization (is_clean == True), in a result for this component
+    2. Been approved by Dardan (ApprovalStatus.APPROVED), in a decision that
+       names this component and version (and, when the decision carries one,
+       this content hash): an approval of one component deploys no other
+
+It writes only into a directory the bridge owns: a component whose directory
+already exists under the runtime directory without a _deployment.json (a
+built-in service such as defi/ under the default runtime/blockchain/services)
+is refused rather than overwritten, and rollback removes only a directory
+with a _deployment.json. A file name must stay inside the component's
+directory (bridge.exporter.safe_relative_path).
 
 It does not look for a manifest entry: bridge/manifest.py is not imported here.
 
@@ -21,12 +30,13 @@ import json
 import logging
 import shutil
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from bridge.approval_gate import ApprovalDecision, ApprovalStatus
-from bridge.exporter import ExportBundle
+from bridge.exporter import COMPONENT_NAME_RE, ExportBundle, safe_relative_path
 from bridge.sanitizer import SanitizationResult
 
 logger = logging.getLogger(__name__)
@@ -102,6 +112,34 @@ class ComponentDeployer:
             DeploymentResult indicating success or failure.
         """
         deployment_id = self._generate_deployment_id(bundle)
+
+        def refused(error: str) -> DeploymentResult:
+            logger.error(error)
+            return DeploymentResult(
+                component_name=bundle.component_name,
+                version=bundle.version,
+                deployment_id=deployment_id,
+                success=False,
+                error=error,
+            )
+
+        # Guard: the sanitizer result and the approval are for this bundle
+        if sanitizer_result.component_name != bundle.component_name:
+            return refused(
+                f"Cannot deploy {bundle.component_name}: the sanitizer result is "
+                f"for {sanitizer_result.component_name!r}"
+            )
+        if (approval.component_name, approval.version) != (bundle.component_name, bundle.version):
+            return refused(
+                f"Cannot deploy {bundle.component_name} v{bundle.version}: the approval "
+                f"is for {approval.component_name!r} v{approval.version!r}"
+            )
+        approved_hash = getattr(approval, "content_hash", "")
+        if approved_hash and approved_hash != bundle.content_hash:
+            return refused(
+                f"Cannot deploy {bundle.component_name}: its content changed after "
+                f"approval (approved {approved_hash[:16]}, bundle {bundle.content_hash[:16]})"
+            )
 
         # Guard: sanitizer must pass
         if not sanitizer_result.is_clean:
@@ -191,16 +229,63 @@ class ComponentDeployer:
         return result
 
     async def _install_component(self, bundle: ExportBundle) -> Path:
-        """Write component files to the runtime services directory."""
+        """Write component files to the runtime services directory.
+
+        The files are written to a scratch directory beside the target and
+        moved into place once all are written, so a failed write leaves an
+        earlier deployment as it was. A redeploy replaces the earlier
+        deployment's files, so a file the new version dropped does not linger.
+        Raises ValueError for a name or file name that would leave the
+        component's directory, and FileExistsError for a directory the bridge
+        did not deploy.
+        """
+        if not COMPONENT_NAME_RE.match(bundle.component_name or ""):
+            raise ValueError(f"invalid component name {bundle.component_name!r}")
+        paths = {filename: safe_relative_path(filename) for filename in bundle.source_files}
+
         component_dir = self.runtime_dir / bundle.component_name
-        component_dir.mkdir(parents=True, exist_ok=True)
+        if component_dir.exists() and not self._is_bridge_deployment(component_dir):
+            raise FileExistsError(
+                f"{component_dir} exists and was not deployed by the bridge "
+                f"(no _deployment.json); refusing to overwrite it"
+            )
 
-        for filename, content in bundle.source_files.items():
-            file_path = component_dir / filename
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.write_text(content)
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        scratch = self.runtime_dir / f".{bundle.component_name}.{uuid.uuid4().hex}.tmp"
+        try:
+            scratch.mkdir()
+            for filename, content in bundle.source_files.items():
+                file_path = scratch / paths[filename]
+                file_path.parent.mkdir(parents=True, exist_ok=True)
+                file_path.write_text(content)
+            self._write_deployment_meta(scratch, bundle)
 
-        # Write deployment metadata
+        except BaseException:
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise
+
+        previous = None
+        if component_dir.exists():
+            previous = scratch.with_name(scratch.name + ".old")
+            component_dir.rename(previous)
+        try:
+            scratch.rename(component_dir)
+        except BaseException:
+            if previous is not None:
+                previous.rename(component_dir)  # the earlier deployment stays
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise
+        if previous is not None:
+            shutil.rmtree(previous, ignore_errors=True)
+
+        return component_dir
+
+    @staticmethod
+    def _is_bridge_deployment(component_dir: Path) -> bool:
+        return component_dir.is_dir() and (component_dir / "_deployment.json").is_file()
+
+    @staticmethod
+    def _write_deployment_meta(component_dir: Path, bundle: ExportBundle) -> None:
         meta = {
             "component_name": bundle.component_name,
             "version": bundle.version,
@@ -209,8 +294,6 @@ class ComponentDeployer:
             "file_count": bundle.file_count,
         }
         (component_dir / "_deployment.json").write_text(json.dumps(meta, indent=2))
-
-        return component_dir
 
     async def _hash_deployment_record(
         self,
@@ -263,10 +346,23 @@ class ComponentDeployer:
         Args:
             component_name: Name of the component to remove.
 
+        Only a directory the bridge deployed (one with a _deployment.json) is
+        removed: a built-in service's directory under the same runtime
+        directory, or a name such as ``..``, is refused.
+
         Returns:
             True if the component was found and removed.
         """
+        if not isinstance(component_name, str) or not COMPONENT_NAME_RE.match(component_name):
+            logger.warning("Refused rollback of invalid component name %r", component_name)
+            return False
         component_dir = self.runtime_dir / component_name
+        if component_dir.exists() and not self._is_bridge_deployment(component_dir):
+            logger.warning(
+                "Refused rollback of %s: not deployed by the bridge (no _deployment.json)",
+                component_dir,
+            )
+            return False
         if component_dir.exists():
             shutil.rmtree(component_dir)
             logger.info("Rolled back component: %s", component_name)
@@ -281,6 +377,8 @@ class ComponentDeployer:
             return results
 
         for comp_dir in sorted(self.runtime_dir.iterdir()):
+            if comp_dir.name.startswith("."):
+                continue  # a deployment still being written
             meta_path = comp_dir / "_deployment.json"
             if meta_path.exists():
                 results.append(json.loads(meta_path.read_text()))
