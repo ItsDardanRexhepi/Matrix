@@ -12,8 +12,9 @@ import logging
 import sys
 from pathlib import Path
 
-import aiohttp
 import asyncio
+
+from migration._onchain import FetchError, output_name, wallet_address
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +22,12 @@ ENS_SUBGRAPH = "https://api.thegraph.com/subgraphs/name/ensdomains/ens"
 
 
 async def fetch_ens_names(address: str) -> list[dict]:
-    """Fetch ENS names owned by an address via The Graph."""
+    """Fetch ENS names owned by an address via The Graph.
+
+    Raises FetchError when the subgraph refuses or cannot be reached, or
+    answers with GraphQL errors (see migration/_onchain.py)."""
+    import aiohttp
+
     query = """
     query($owner: String!) {
         domains(where: {owner: $owner}, first: 100) {
@@ -47,15 +53,17 @@ async def fetch_ens_names(address: str) -> list[dict]:
                 timeout=aiohttp.ClientTimeout(total=15),
             ) as resp:
                 if resp.status != 200:
-                    logger.error(f"ENS subgraph error: {resp.status}")
-                    return []
+                    raise FetchError(f"ENS subgraph answered HTTP {resp.status}")
 
                 data = await resp.json()
+        except FetchError:
+            raise
         except Exception as e:
-            logger.error(f"Failed to query ENS subgraph: {e}")
-            return []
+            raise FetchError(f"Failed to query ENS subgraph: {e}") from e
 
-    domains = data.get("data", {}).get("domains", [])
+    if not isinstance(data, dict) or data.get("errors") or not isinstance(data.get("data"), dict):
+        raise FetchError(f"ENS subgraph answered with errors: {str(data.get('errors') if isinstance(data, dict) else data)[:200]}")
+    domains = data["data"].get("domains") or []
 
     records = []
     for domain in domains:
@@ -76,14 +84,19 @@ def main():
         "Look up the ENS names an address owns through The Graph's ENS subgraph "
         "and write them as a JSON file under imported/ens/ (--output changes the "
         "directory). Nothing is written into the gateway's database."))
-    parser.add_argument("--address", required=True, help="Ethereum address to look up ENS names for")
+    parser.add_argument("--address", required=True, type=wallet_address,
+                        help="Ethereum address to look up ENS names for")
     parser.add_argument("--output", default="imported/ens",
                         help="Directory the JSON file is written to (default: imported/ens)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO)
 
-    records = asyncio.run(fetch_ens_names(args.address))
+    try:
+        records = asyncio.run(fetch_ens_names(args.address))
+    except FetchError as e:
+        logger.error("%s — nothing was written", e)
+        sys.exit(1)
 
     if not records:
         logger.warning("No ENS names found for this address")
@@ -92,7 +105,7 @@ def main():
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    output_file = output_dir / f"{args.address[:10]}_ens.json"
+    output_file = output_dir / output_name(args.address, "ens")
     output_file.write_text(json.dumps(records, indent=2))
 
     logger.info(f"Imported {len(records)} ENS name(s)")

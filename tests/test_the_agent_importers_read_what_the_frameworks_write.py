@@ -329,3 +329,144 @@ def test_a_source_with_no_agents_imports_nothing(tmp_path, framework):
     assert "error" in run_import(str(empty), framework, str(ws))
     assert "error" in run_import(str(tmp_path / "typo"), framework, str(ws))
     assert not (ws / "agents").exists()
+
+
+# ── the MetaMask importer names a file after the whole address ────────────
+
+def test_metamask_writes_one_file_per_whole_address(tmp_path):
+    from migration.metamask_importer import import_wallets, parse_metamask_export
+
+    a = "0x" + "ab" * 4 + "01" * 16
+    b = "0x" + "ab" * 4 + "02" * 16          # same first ten characters as a
+    export = {"accounts": [{"address": a, "name": "one"}, {"address": b, "name": "two"},
+                           {"address": "../../escape", "name": "bad"}, "not an account"],
+              "transactions": [{"from": None, "to": a.upper().replace("0X", "0x"), "hash": "h"}]}
+    records = parse_metamask_export(export)
+    assert [r.name for r in records] == ["one", "two"]
+    assert records[0].transactions and records[0].transactions[0]["hash"] == "h"
+    out = tmp_path / "out" / "metamask"
+    import_wallets(records, out)
+    assert sorted(p.name for p in out.iterdir()) == [f"{a}.json", f"{b}.json"]
+    assert not list(tmp_path.rglob("escape*"))
+
+
+# ── the network importers say when the API failed ─────────────────────────
+
+class _FakeResp:
+    def __init__(self, status, data):
+        self.status, self._data = status, data
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def json(self):
+        return self._data
+
+
+def _fake_aiohttp(monkeypatch, answers):
+    import sys
+    import types
+
+    class ClientSession:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        def _next(self, *a, **kw):
+            return answers.pop(0)
+
+        get = post = _next
+
+    monkeypatch.setitem(sys.modules, "aiohttp", types.SimpleNamespace(
+        ClientSession=ClientSession, ClientTimeout=lambda **kw: None))
+
+
+ADDRESS = "0x" + "ab" * 20
+
+
+@pytest.mark.parametrize("module_name, fetch", [
+    ("ens_importer", "fetch_ens_names"), ("opensea_importer", "fetch_nfts"),
+    ("snapshot_importer", "fetch_votes")])
+def test_a_refused_fetch_is_an_error_not_an_empty_answer(monkeypatch, module_name, fetch):
+    import importlib
+
+    from migration._onchain import FetchError
+
+    module = importlib.import_module(f"migration.{module_name}")
+    _fake_aiohttp(monkeypatch, [_FakeResp(503, {})])
+    with pytest.raises(FetchError, match="503"):
+        asyncio.run(getattr(module, fetch)(ADDRESS))
+
+
+def test_opensea_does_not_return_the_pages_before_a_failure(monkeypatch):
+    from migration import opensea_importer
+    from migration._onchain import FetchError
+
+    _fake_aiohttp(monkeypatch, [_FakeResp(200, {"nfts": [{"identifier": "1"}], "next": "c"}),
+                                _FakeResp(500, {})])
+    with pytest.raises(FetchError):
+        asyncio.run(opensea_importer.fetch_nfts(ADDRESS))
+
+
+def test_a_graphql_error_is_an_error(monkeypatch):
+    from migration import ens_importer
+    from migration._onchain import FetchError
+
+    _fake_aiohttp(monkeypatch, [_FakeResp(200, {"errors": [{"message": "This endpoint has been removed"}]})])
+    with pytest.raises(FetchError, match="removed"):
+        asyncio.run(ens_importer.fetch_ens_names(ADDRESS))
+
+
+def test_snapshot_keeps_ranked_and_weighted_choices(monkeypatch):
+    from migration import snapshot_importer
+
+    proposal = {"id": "p", "title": "T", "state": "closed", "choices": ["A", "B", "C"]}
+    votes = [{"id": "v1", "choice": 2, "proposal": proposal, "space": {"id": "s"}},
+             {"id": "v2", "choice": [3, 1], "proposal": proposal, "space": {"id": "s"}},
+             {"id": "v3", "choice": {"1": 60, "2": 40}, "proposal": proposal, "space": {"id": "s"}}]
+    _fake_aiohttp(monkeypatch, [_FakeResp(200, {"data": {"votes": votes}})])
+    got = asyncio.run(snapshot_importer.fetch_votes(ADDRESS))
+    assert [r["choice"] for r in got] == ["B", ["C", "A"], {"A": 60, "B": 40}]
+
+
+@pytest.mark.parametrize("module_name", ["ens_importer", "opensea_importer", "snapshot_importer"])
+def test_the_address_is_checked_and_names_the_whole_file(monkeypatch, tmp_path, module_name, capsys):
+    import importlib
+    import logging
+    import sys
+
+    module = importlib.import_module(f"migration.{module_name}")
+    monkeypatch.setattr(logging, "basicConfig", lambda **kw: None)
+    monkeypatch.chdir(tmp_path)
+
+    monkeypatch.setattr(sys, "argv", [module_name, "--address", "../../escape"])
+    with pytest.raises(SystemExit) as exit_:
+        module.main()
+    assert exit_.value.code == 2
+
+    fetch = {"ens_importer": "fetch_ens_names", "opensea_importer": "fetch_nfts",
+             "snapshot_importer": "fetch_votes"}[module_name]
+
+    async def fails(*a, **kw):
+        from migration._onchain import FetchError
+        raise FetchError("down")
+
+    monkeypatch.setattr(module, fetch, fails)
+    monkeypatch.setattr(sys, "argv", [module_name, "--address", ADDRESS])
+    with pytest.raises(SystemExit) as exit_:
+        module.main()
+    assert exit_.value.code == 1
+    assert not list(tmp_path.rglob("*.json"))
+
+    async def one(*a, **kw):
+        return [{"record": 1}]
+
+    monkeypatch.setattr(module, fetch, one)
+    module.main()
+    (written,) = list(tmp_path.rglob("*.json"))
+    assert written.name.startswith(ADDRESS + "_")

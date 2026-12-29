@@ -2,8 +2,13 @@
 MetaMask Importer — imports wallet data from MetaMask exports.
 
 Reads MetaMask's exported JSON format and writes one JSON file per
-wallet address under imported/metamask/ (--output changes it). Only
-public data is read; nothing is written into the gateway's database.
+wallet address under imported/metamask/ (--output changes it), named
+<address>.json in lowercase. Only public data is read; nothing is written
+into the gateway's database. An account whose address is not a 0x-prefixed
+20-byte hex address is skipped with a warning: the file used to be named
+after the address's first ten characters, so two wallets sharing them
+overwrote one file, and an "address" such as "../../x" wrote outside the
+output directory.
 """
 
 import argparse
@@ -12,6 +17,8 @@ import logging
 import sys
 from pathlib import Path
 from dataclasses import dataclass
+
+from migration._onchain import ADDRESS_RE
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +41,14 @@ def parse_metamask_export(data: dict) -> list[WalletRecord]:
         accounts = list(accounts.values())
 
     for account in accounts:
-        address = account.get("address", "")
+        if not isinstance(account, dict):
+            continue
+        address = str(account.get("address") or "").strip()
         if not address:
+            continue
+        if not ADDRESS_RE.match(address):
+            logger.warning("Skipped an account whose address is not a wallet address: %r",
+                           address[:60])
             continue
 
         name = account.get("name", "Imported Wallet")
@@ -56,8 +69,10 @@ def parse_metamask_export(data: dict) -> list[WalletRecord]:
         tx_data = data.get("transactions", data.get("txHistory", []))
         if isinstance(tx_data, list):
             for tx in tx_data:
-                if tx.get("from", "").lower() == address.lower() or \
-                   tx.get("to", "").lower() == address.lower():
+                if not isinstance(tx, dict):
+                    continue
+                if str(tx.get("from") or "").lower() == address.lower() or \
+                   str(tx.get("to") or "").lower() == address.lower():
                     transactions.append({
                         "hash": tx.get("hash", ""),
                         "from": tx.get("from", ""),
@@ -82,7 +97,10 @@ def import_wallets(records: list[WalletRecord], output_dir: Path):
     output_dir.mkdir(parents=True, exist_ok=True)
 
     for record in records:
-        output_file = output_dir / f"{record.address[:10]}.json"
+        if not ADDRESS_RE.match(record.address):
+            logger.warning("Not written: %r is not a wallet address", record.address[:60])
+            continue
+        output_file = output_dir / f"{record.address.lower()}.json"
         output_data = {
             "address": record.address,
             "name": record.name,

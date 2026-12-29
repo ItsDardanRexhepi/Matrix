@@ -14,8 +14,9 @@ import logging
 import sys
 from pathlib import Path
 
-import aiohttp
 import asyncio
+
+from migration._onchain import FetchError, output_name, wallet_address
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,12 @@ OPENSEA_API = "https://api.opensea.io/api/v2"
 
 
 async def fetch_nfts(address: str, api_key: str | None = None) -> list[dict]:
-    """Fetch NFTs owned by an address from OpenSea."""
+    """Fetch NFTs owned by an address from OpenSea (up to 10 pages of 50).
+
+    Raises FetchError when the API refuses or cannot be reached, on any page:
+    the pages read before a failure are not returned as the address's NFTs."""
+    import aiohttp
+
     headers = {"Accept": "application/json"}
     if api_key:
         headers["X-API-KEY"] = api_key
@@ -45,16 +51,15 @@ async def fetch_nfts(address: str, api_key: str | None = None) -> list[dict]:
                     timeout=aiohttp.ClientTimeout(total=15),
                 ) as resp:
                     if resp.status == 401:
-                        logger.error("OpenSea API key required for this endpoint")
-                        break
+                        raise FetchError("OpenSea answered HTTP 401: an API key (--api-key) is required")
                     if resp.status != 200:
-                        logger.error(f"OpenSea API error: {resp.status}")
-                        break
+                        raise FetchError(f"OpenSea answered HTTP {resp.status}")
 
                     data = await resp.json()
+            except FetchError:
+                raise
             except Exception as e:
-                logger.error(f"Failed to fetch from OpenSea: {e}")
-                break
+                raise FetchError(f"Failed to fetch from OpenSea: {e}") from e
 
             for nft in data.get("nfts", []):
                 nfts.append({
@@ -79,7 +84,8 @@ def main():
         "Fetch the NFTs an address holds from the OpenSea API and write them as "
         "a JSON file under imported/opensea/ (--output changes the directory). "
         "Nothing is written into the gateway's database."))
-    parser.add_argument("--address", required=True, help="Ethereum address to import NFTs for")
+    parser.add_argument("--address", required=True, type=wallet_address,
+                        help="Ethereum address to import NFTs for")
     parser.add_argument("--api-key", default=None, help="OpenSea API key (optional)")
     parser.add_argument("--output", default="imported/opensea",
                         help="Directory the JSON file is written to (default: imported/opensea)")
@@ -87,7 +93,11 @@ def main():
 
     logging.basicConfig(level=logging.INFO)
 
-    nfts = asyncio.run(fetch_nfts(args.address, args.api_key))
+    try:
+        nfts = asyncio.run(fetch_nfts(args.address, args.api_key))
+    except FetchError as e:
+        logger.error("%s — nothing was written", e)
+        sys.exit(1)
 
     if not nfts:
         logger.warning("No NFTs found for this address")
@@ -96,7 +106,7 @@ def main():
     output_dir = Path(args.output)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    output_file = output_dir / f"{args.address[:10]}_nfts.json"
+    output_file = output_dir / output_name(args.address, "nfts")
     output_file.write_text(json.dumps(nfts, indent=2))
 
     logger.info(f"Imported {len(nfts)} NFT(s)")

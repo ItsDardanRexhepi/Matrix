@@ -28,6 +28,12 @@ python3 -m migration.ens_importer --address 0x...
 python3 -m migration.snapshot_importer --address 0x...
 ```
 
+An address must be `0x` and 40 hex digits; each file is named after the
+whole address, lowercased (`<address>_nfts.json`, `<address>.json` for
+MetaMask). When an API refuses or cannot be reached the command says so,
+writes nothing and exits with status 1; "none found" (status 0) means the
+API answered with none.
+
 ## Agents from other frameworks
 
 One command, `migrate.py`, converts agent definitions from another framework
