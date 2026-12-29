@@ -17,12 +17,15 @@ def build_parser() -> argparse.ArgumentParser:
 examples:
   matrix gateway start          Start the gateway server
   matrix gateway start -d       Start in background (daemon)
+  matrix gateway start -p 9000  Start on another port than gateway.port
   matrix gateway stop           Stop a running gateway
   matrix gateway status         Check if gateway is running
   matrix gateway restart        Restart the gateway
   matrix gateway logs           Tail gateway logs
   matrix setup                  Run interactive setup
   matrix health                 Quick health check
+  matrix config                 Show the config, secrets hidden
+  matrix models                 List, check or switch your provider's model
   matrix version                Show version
 
 where it keeps its files:
