@@ -27,6 +27,7 @@ import logging
 import threading
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -34,7 +35,7 @@ from typing import Any, Callable, Awaitable
 
 from runtime.react_loop import ReActLoop, ReActContext, ReActResult, Message
 from hivemind.events import EventBus, EventType, AgentEvent
-from hivemind.lifecycle import LifecycleManager, HookPoint, SessionState
+from hivemind.lifecycle import LifecycleManager, HookPoint, SessionState, is_safe_session_id
 
 logger = logging.getLogger(__name__)
 
@@ -80,55 +81,97 @@ class Task:
 # ─── MessageBus ───────────────────────────────────────────────────────────────
 
 class MessageBus:
-    """Per-agent message queues with file-backed persistence."""
+    """Per-agent message queues with file-backed persistence.
+
+    Each agent's file holds exactly the messages still waiting in its queue:
+    ``send`` appends one, ``receive`` drops the one it hands out. A new bus over
+    the same workspace therefore picks up what was sent and not yet received,
+    and never hands out again a message that was already received. (The file
+    used to keep every message ever sent until the next bus loaded it, so a
+    restart redelivered messages that had been consumed.)
+    """
 
     def __init__(self, workspace: str = "."):
         self.base_path = Path(workspace) / "hivemind" / "queues"
         self.base_path.mkdir(parents=True, exist_ok=True)
         self._queues: dict[str, asyncio.Queue] = {}
+        # The serialized form of each pending message, in queue order: the
+        # file's contents, kept so a receive can rewrite it without re-reading.
+        self._pending_lines: dict[str, deque[str]] = {}
 
     def _queue_path(self, agent: str) -> Path:
+        # The agent name becomes a file name, so it may not name a path.
+        if not is_safe_session_id(agent):
+            raise ValueError(f"invalid agent name for a message queue: {agent!r}")
         return self.base_path / f"{agent}.jsonl"
 
     def _get_queue(self, agent: str) -> asyncio.Queue:
         if agent not in self._queues:
+            self._queue_path(agent)  # refuse a name that is not a file name
             self._queues[agent] = asyncio.Queue()
+            self._pending_lines[agent] = deque()
             self._load_persisted(agent)
         return self._queues[agent]
 
     def _load_persisted(self, agent: str):
-        """Load persisted messages from disk into the in-memory queue."""
+        """Load the messages still pending on disk into the in-memory queue."""
         path = self._queue_path(agent)
         if not path.exists():
             return
         try:
-            for line in path.read_text().strip().splitlines():
-                if line.strip():
-                    msg = json.loads(line)
-                    self._queues[agent].put_nowait(msg)
-            # Clear the file after loading
-            path.write_text("")
+            lines = path.read_text().splitlines()
         except Exception as e:
             logger.error(f"Failed to load persisted messages for {agent}: {e}")
+            return
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                msg = json.loads(line)
+            except ValueError as e:
+                # One damaged line costs that message, not the rest.
+                logger.error(f"Skipping unreadable queued message for {agent}: {e}")
+                continue
+            self._queues[agent].put_nowait(msg)
+            self._pending_lines[agent].append(line)
+        self._rewrite(agent)
+
+    def _rewrite(self, agent: str):
+        """Make the agent's file hold exactly its pending messages."""
+        lines = self._pending_lines[agent]
+        try:
+            self._queue_path(agent).write_text(
+                "".join(line + "\n" for line in lines)
+            )
+        except Exception as e:
+            logger.error(f"Failed to persist queue for {agent}: {e}")
 
     async def send(self, agent: str, message: dict):
         """Send a message to an agent's queue. Persists to disk."""
         queue = self._get_queue(agent)
+        line = json.dumps(message, default=str)
         await queue.put(message)
-        # Persist
+        self._pending_lines[agent].append(line)
         try:
             with open(self._queue_path(agent), "a") as f:
-                f.write(json.dumps(message, default=str) + "\n")
+                f.write(line + "\n")
         except Exception as e:
             logger.error(f"Failed to persist message for {agent}: {e}")
 
     async def receive(self, agent: str, timeout: float = 5.0) -> dict | None:
-        """Receive a message from an agent's queue. Returns None on timeout."""
+        """Receive a message from an agent's queue. Returns None on timeout.
+
+        The received message leaves the agent's file too."""
         queue = self._get_queue(agent)
         try:
-            return await asyncio.wait_for(queue.get(), timeout=timeout)
+            message = await asyncio.wait_for(queue.get(), timeout=timeout)
         except asyncio.TimeoutError:
             return None
+        pending = self._pending_lines[agent]
+        if pending:
+            pending.popleft()
+        self._rewrite(agent)
+        return message
 
     def pending_count(self, agent: str) -> int:
         return self._get_queue(agent).qsize()

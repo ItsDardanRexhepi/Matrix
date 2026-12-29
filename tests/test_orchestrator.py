@@ -136,6 +136,55 @@ class TestMessageBus:
         assert msg["restored"] is True
 
 
+class TestMessageBusFileHoldsOnlyPendingMessages:
+    """A restart redelivers what was not received, and nothing that was."""
+
+    @pytest.mark.asyncio
+    async def test_a_received_message_is_not_redelivered_after_restart(self, tmp_path):
+        bus = MessageBus(str(tmp_path))
+        await bus.send("neo", {"seq": 1})
+        await bus.send("neo", {"seq": 2})
+        assert (await bus.receive("neo", timeout=1.0))["seq"] == 1
+
+        restarted = MessageBus(str(tmp_path))
+        assert restarted.pending_count("neo") == 1
+        assert (await restarted.receive("neo", timeout=1.0))["seq"] == 2
+        assert await restarted.receive("neo", timeout=0.05) is None
+
+        again = MessageBus(str(tmp_path))
+        assert again.pending_count("neo") == 0
+
+    @pytest.mark.asyncio
+    async def test_loading_keeps_the_file_until_the_message_is_received(self, tmp_path):
+        bus = MessageBus(str(tmp_path))
+        await bus.send("neo", {"seq": 1})
+        loader = MessageBus(str(tmp_path))
+        assert loader.pending_count("neo") == 1  # loaded, not yet received
+        # A crash here must not lose the message: the file still has it.
+        crashed_and_restarted = MessageBus(str(tmp_path))
+        assert (await crashed_and_restarted.receive("neo", timeout=1.0))["seq"] == 1
+
+    @pytest.mark.asyncio
+    async def test_one_damaged_line_does_not_drop_the_rest(self, tmp_path):
+        queues_dir = tmp_path / "hivemind" / "queues"
+        queues_dir.mkdir(parents=True)
+        (queues_dir / "neo.jsonl").write_text(
+            json.dumps({"seq": 1}) + "\n{not json\n" + json.dumps({"seq": 2}) + "\n"
+        )
+        bus = MessageBus(str(tmp_path))
+        assert bus.pending_count("neo") == 2
+        assert (await bus.receive("neo", timeout=1.0))["seq"] == 1
+        assert (await bus.receive("neo", timeout=1.0))["seq"] == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad", ["../escape", "a/b", ".hidden", ""])
+    async def test_an_agent_name_cannot_name_a_path(self, tmp_path, bad):
+        bus = MessageBus(str(tmp_path))
+        with pytest.raises(ValueError):
+            await bus.send(bad, {"x": 1})
+        assert not (tmp_path / "hivemind" / "escape.jsonl").exists()
+
+
 class TestSharedContextLayer:
     """Thread-safe shared state with pub/sub."""
 
