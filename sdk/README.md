@@ -39,7 +39,11 @@ operator = MatrixClient("http://localhost:18790", api_key="YOUR_GATEWAY_KEY")
 - **Blockchain**: Ask Neo to use a tool from the platform's catalog of 195 Web3 capabilities across 20 categories (takes the operator key)
 - **Memory**: Read/write agent memory (takes the operator key where one is set)
 - **Health & Status**: `/health`, and `/status` with the operator key
-- **Async**: `achat()`, `ahealth()`, `astatus()`, `astream_chat()` and the rest
+- **Async**: `achat()`, `ahealth()`, `astatus()`, `astream_chat()` and the rest.
+  The sync methods also work where an event loop is already running (a
+  Jupyter notebook): they run the call on a loop of their own and wait for it.
+- **Errors**: a status other than 200 raises `MatrixAPIError` (`from sdk import
+  MatrixAPIError`), an `Exception` with `.status` and `.body`
 
 ## API Reference
 

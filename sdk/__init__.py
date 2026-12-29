@@ -9,8 +9,8 @@ Usage:
     print(response.text)
 """
 
-from sdk.client import MatrixClient
+from sdk.client import MatrixAPIError, MatrixClient
 
-__all__ = ["MatrixClient"]
+__all__ = ["MatrixAPIError", "MatrixClient"]
 # One source of truth (see runtime/__init__.py); never restate the number.
 from runtime import __version__  # noqa: E402,F401

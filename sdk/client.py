@@ -12,6 +12,7 @@ Provides sync and async methods for:
 """
 
 import asyncio
+import concurrent.futures
 import json
 import logging
 import uuid
@@ -19,6 +20,20 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Iterator
 
 logger = logging.getLogger(__name__)
+
+
+class MatrixAPIError(Exception):
+    """The gateway answered with a status other than 200.
+
+    ``status`` is the HTTP status and ``body`` the response text. The message
+    is ``"HTTP <status>: <body>"``, as the plain ``Exception`` this replaces
+    carried, and it is still an ``Exception``, so ``except Exception`` keeps
+    catching it."""
+
+    def __init__(self, status: int, body: str):
+        super().__init__(f"HTTP {status}: {body}")
+        self.status = status
+        self.body = body
 
 
 @dataclass
@@ -224,7 +239,7 @@ class MatrixClient:
 
                 event_name = ""
                 async for raw in resp.content:
-                    line = raw.decode("utf-8", errors="replace").rstrip("\n")
+                    line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
                     if not line:
                         event_name = ""
                         continue
@@ -361,8 +376,7 @@ class MatrixClient:
         async with aiohttp.ClientSession() as session:
             async with session.get(f"{self.base_url}{path}", headers=self._headers()) as resp:
                 if resp.status != 200:
-                    text = await resp.text()
-                    raise Exception(f"HTTP {resp.status}: {text}")
+                    raise MatrixAPIError(resp.status, await resp.text())
                 return await resp.json()
 
     async def _post(self, path: str, data: dict) -> dict:
@@ -374,19 +388,24 @@ class MatrixClient:
                 headers=self._headers({"Content-Type": "application/json"}),
             ) as resp:
                 if resp.status != 200:
-                    text = await resp.text()
-                    raise Exception(f"HTTP {resp.status}: {text}")
+                    raise MatrixAPIError(resp.status, await resp.text())
                 return await resp.json()
 
     def _run(self, coro):
-        """Run an async coroutine synchronously."""
+        """Run an async coroutine synchronously and return its result.
+
+        Called where an event loop is already running (a Jupyter notebook, an
+        async application), the coroutine runs on a loop of its own in another
+        thread and this call waits for it. It used to hand the loop's
+        ``run_in_executor`` future back instead, so ``client.chat(...)`` in a
+        notebook returned an ``asyncio.Future``, not a ``ChatResponse``, and a
+        failure surfaced nowhere."""
         try:
-            loop = asyncio.get_running_loop()
-            import concurrent.futures
-            with concurrent.futures.ThreadPoolExecutor() as pool:
-                return loop.run_in_executor(pool, asyncio.run, coro)
+            asyncio.get_running_loop()
         except RuntimeError:
             return asyncio.run(coro)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, coro).result()
 
     def __repr__(self):
         return f"MatrixClient(base_url='{self.base_url}', session_id='{self.session_id}')"
