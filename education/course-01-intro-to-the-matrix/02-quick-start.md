@@ -170,7 +170,7 @@ A service whose contract is not deployed on your gateway answers `not_deployed`,
 
 ## Troubleshooting
 
-**Port already in use**: If port 18790 is occupied, check for other processes: `lsof -i :18790`
+**Port already in use**: If port 18790 is occupied, check for other processes: `lsof -i :18790`. To run the gateway on another port instead, set `MATRIX_PORT` (or `PORT`, which wins over it) for that run: `MATRIX_PORT=18791 python -m gateway.server`, or `python -m cli gateway start --port 18791` (`matrix gateway start --port 18791` where install.sh put the `matrix` command on your PATH). Use that port in the `curl` commands above.
 
 **Module not found**: Make sure you ran `python3 setup.py` first, activated its virtual environment in this terminal with `source .venv/bin/activate`, and are using the correct Python version.
 

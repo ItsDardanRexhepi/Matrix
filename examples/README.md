@@ -4,10 +4,15 @@ Runnable scripts that walk the platform's services. A step reaches the chain (Ba
 
 ## Prerequisites
 
-1. **Install dependencies:**
+1. **Install dependencies** — the platform's locked set, which `python3 setup.py`
+   installs into `.venv` for you:
    ```bash
-   pip install web3 eth-account py-solc-x eth-abi
+   pip install -r requirements.txt
    ```
+   It carries web3, eth-account, py-solc-x and eth-abi for the chain steps, and
+   aiohttp, which the oracle's weather reading needs (examples 04 and 08). A
+   step whose package is missing is reported as not done with the import
+   error, and the example goes on.
 
 2. **Configure the platform:**
    ```bash
