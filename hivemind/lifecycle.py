@@ -112,7 +112,9 @@ class LifecycleManager:
 
     Each session tracks an agent's state, activity counts, and metadata.
     Hooks are registered per HookPoint and fire in order during state
-    transitions. Sessions can be persisted and resumed.
+    transitions. Every change to a session is written to its file, so a
+    session resumed after a restart carries its counts (they were written
+    only at start and end, and a resume read back zeros).
     """
 
     def __init__(self, workspace: str = "."):
@@ -245,6 +247,7 @@ class LifecycleManager:
             session.message_count += 1
             session.last_active = time.time()
             session.state = SessionState.ACTIVE
+            self._persist_session(session)
 
     async def record_tool_use(
         self,
@@ -263,6 +266,7 @@ class LifecycleManager:
 
         session.tool_calls += 1
         session.last_active = time.time()
+        self._persist_session(session)
 
         ctx["result"] = result
         await self._fire_hooks(HookPoint.POST_TOOL_USE, session, ctx)
@@ -273,6 +277,7 @@ class LifecycleManager:
         if session:
             session.errors += 1
             session.state = SessionState.ERROR
+            self._persist_session(session)
             await self._fire_hooks(
                 HookPoint.ON_ERROR, session, {"error": error}
             )
@@ -282,6 +287,7 @@ class LifecycleManager:
         session = self._sessions.get(session_id)
         if session and session.state == SessionState.ACTIVE:
             session.state = SessionState.IDLE
+            self._persist_session(session)
 
     # ─── Queries ──────────────────────────────────────────────────────────
 

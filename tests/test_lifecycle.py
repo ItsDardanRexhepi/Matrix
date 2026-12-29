@@ -330,3 +330,28 @@ class TestTerminatedSessionAfterRestart:
         mgr2 = LifecycleManager(str(tmp_path))
         assert await mgr2.resume_session("s1") is None
         assert mgr2.get_session("s1") is None
+
+
+class TestActivityIsPersisted:
+    """A session read back after a restart carries its activity counts."""
+
+    @pytest.mark.asyncio
+    async def test_counts_survive_a_restart(self, tmp_path):
+        mgr1 = LifecycleManager(str(tmp_path))
+        await mgr1.start_session("neo", session_id="s1")
+        await mgr1.record_message("s1")
+        await mgr1.record_message("s1")
+        await mgr1.record_tool_use("s1", "bash", {"command": "ls"})
+        await mgr1.record_error("s1", "boom")
+
+        mgr2 = LifecycleManager(str(tmp_path))
+        session = await mgr2.resume_session("s1")
+        assert session is not None
+        assert (session.message_count, session.tool_calls, session.errors) == (2, 1, 1)
+
+    @pytest.mark.asyncio
+    async def test_idle_is_written(self, manager, session_dir):
+        await manager.start_session("neo", session_id="s1")
+        await manager.record_message("s1")
+        manager.mark_idle("s1")
+        assert json.loads((session_dir / "s1.json").read_text())["state"] == "idle"

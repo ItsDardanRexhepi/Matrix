@@ -14,6 +14,8 @@ from hivemind.orchestrator import (
     TaskStatus,
     AGENT_CAPABILITIES,
 )
+from hivemind.events import EventType
+from hivemind.lifecycle import SessionState
 from runtime.react_loop import ReActResult, Message
 
 
@@ -377,3 +379,40 @@ class TestMorpheusKeywordsMatchWords:
 
     def test_inflected_keywords_still_count_as_first_use(self, orch):
         assert orch._detect_first_use("show me my NFTs", "s2") == "NFTs"
+
+
+class TestHandleMessageSessionLifecycle:
+    """handle_message keeps a session's record across restarts and failures."""
+
+    @staticmethod
+    def _loop(run=None):
+        loop = MagicMock()
+        loop.get_agent_prompt = MagicMock(return_value="")
+        loop.run = run or AsyncMock(return_value=ReActResult(
+            response="hi", tool_calls=[], iterations=1, provider="mock",
+        ))
+        return loop
+
+    @pytest.mark.asyncio
+    async def test_a_restart_resumes_the_persisted_session(self, tmp_path):
+        config = {"workspace": str(tmp_path), "agents": {}}
+        first = HivemindOrchestrator(config, self._loop())
+        await first.handle_message("hello", "s1", [])
+        await first.handle_message("hello again", "s1", [])
+
+        restarted = HivemindOrchestrator(config, self._loop())
+        await restarted.handle_message("still there?", "s1", [])
+        session = restarted.lifecycle.get_session("s1")
+        assert session.message_count == 3
+        assert restarted.event_bus.get_events(EventType.SESSION_RESUMED, session_id="s1")
+        assert not restarted.event_bus.get_events(EventType.SESSION_STARTED, session_id="s1")
+
+    @pytest.mark.asyncio
+    async def test_a_failed_turn_is_recorded_on_the_session(self, tmp_path):
+        loop = self._loop(run=AsyncMock(side_effect=RuntimeError("model down")))
+        orch = HivemindOrchestrator({"workspace": str(tmp_path), "agents": {}}, loop)
+        with pytest.raises(RuntimeError):
+            await orch.handle_message("hello", "s1", [])
+        session = orch.lifecycle.get_session("s1")
+        assert session.errors == 1
+        assert session.state == SessionState.ERROR

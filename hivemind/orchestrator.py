@@ -385,8 +385,19 @@ class HivemindOrchestrator:
         Manages session lifecycle, emits events, checks Morpheus triggers,
         routes to Trinity, delegates to Neo if needed.
         """
-        # Ensure session exists (start or resume)
+        # Ensure session exists: in memory, else read back from disk (a
+        # restart), else new. Starting a new one over a persisted session used
+        # to overwrite its file and reset its counts.
         session = self.lifecycle.get_session(session_id)
+        if not session:
+            session = await self.lifecycle.resume_session(session_id)
+            if session:
+                await self.event_bus.emit(AgentEvent(
+                    type=EventType.SESSION_RESUMED,
+                    source_agent="orchestrator",
+                    session_id=session_id,
+                    payload={"agent": session.agent_name},
+                ))
         if not session:
             session = await self.lifecycle.start_session(
                 agent_name="trinity",
@@ -429,7 +440,12 @@ class HivemindOrchestrator:
             system_prompt=self.agents["trinity"].system_prompt,
         )
 
-        result = await self.react_loop.run(context)
+        try:
+            result = await self.react_loop.run(context)
+        except Exception as e:
+            # The session is not left ACTIVE with nothing recorded.
+            await self.lifecycle.record_error(session_id, str(e)[:500])
+            raise
 
         # Emit inter-agent message event
         await self.event_bus.emit(AgentEvent(
