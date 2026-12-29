@@ -266,3 +266,17 @@ def test_the_ios_package_does_not_claim_routes_the_gateway_lacks(tmp_path):
         listed |= {r["route"] for r in config["trinity_routes"]}
     assert not listed & literal_routes, sorted(listed & literal_routes)
     assert result.package_manifest["routes_served_by_gateway"] is False
+
+
+@pytest.mark.parametrize("text", ["{not json", '{"a": 1}', "[1, 2]"])
+def test_an_unreadable_manifest_is_kept_not_overwritten(tmp_path, text):
+    from bridge.manifest import ManifestManager
+
+    path = tmp_path / "manifest.json"
+    path.write_text(text)
+    manifest = ManifestManager(str(path))
+    assert manifest.entries == []
+    manifest.create_entry("widget", "1.0.0")
+    (kept,) = tmp_path.glob("manifest.json.unreadable-*")
+    assert kept.read_text() == text
+    assert json.loads(path.read_text())[0]["component_name"] == "widget"

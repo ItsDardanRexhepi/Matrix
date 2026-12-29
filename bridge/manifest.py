@@ -88,10 +88,19 @@ class ManifestManager:
         if self.manifest_path.exists():
             try:
                 data = json.loads(self.manifest_path.read_text())
+                if not isinstance(data, list):
+                    raise ValueError("the manifest is not a list of entries")
                 self.entries = [ManifestEntry.from_dict(e) for e in data]
                 logger.info("Loaded manifest with %d entries", len(self.entries))
-            except (json.JSONDecodeError, KeyError) as exc:
-                logger.warning("Failed to load manifest, starting fresh: %s", exc)
+            except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                # The manifest is the bridge's audit trail. Starting fresh used
+                # to mean the next save() wrote over the unreadable file, so
+                # every earlier record was lost; it is moved aside first.
+                kept = self.manifest_path.with_name(
+                    f"{self.manifest_path.name}.unreadable-{int(time.time())}")
+                self.manifest_path.rename(kept)
+                logger.error("Failed to load manifest (%s); kept it as %s and started fresh",
+                             exc, kept)
                 self.entries = []
         else:
             self.entries = []
