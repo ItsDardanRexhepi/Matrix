@@ -881,8 +881,8 @@ payments (records of payments, stablecoin transfers and cross-border
 remittances, and state channels), cross-chain (CCIP, Hyperlane,
 Wormhole, Stargate, Axelar),
 staking & restaking (EigenLayer, Symbiotic, Karak, Lido, Rocket Pool),
-privacy & ZK (ZK proofs, and MPC signing, social recovery and session
-keys, all three catalogued as not yet available, and the last two
+privacy & ZK (ZK proofs, MPC signing, social recovery and session
+keys, all four catalogued as not yet available, and the last two
 refused at every door), oracles (Chainlink,
 Pyth, RedStone, API3, Keepers), storage (IPFS, Filecoin, Ceramic,
 OrbitDB), compute & DePIN (Akash, device rentals), real-world assets

@@ -3289,23 +3289,24 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
     # ===================================================================
 
     "zk_proof_generate": {
-        "action_name": "zk_proof_generate",
-        "description": "Generate a zero-knowledge proof for verification without revealing data.",
-        "required_params": [
-            {"name": "statement", "type": "string", "description": "The statement to prove (e.g. 'balance > 1000').", "example": "balance > 1000"},
-            {"name": "private_inputs", "type": "object", "description": "Private data used to generate the proof (never revealed).", "example": {"actual_balance": 5000}},
-        ],
-        "optional_params": [
-            {"name": "proof_system", "type": "string", "description": "Which ZK proof system to use (groth16, plonk, stark).", "default": "plonk"},
-        ],
+        "unavailable": True,
+        "description": (
+            # DEFECT HISTORY, kept beside the code it protects.
+            #
+            #   `PrivacyService.generate_zk_proof` returned status 'generated'
+            #   and `proof_hash = 0x<random uuid>` with `verifiable: True`,
+            #   without evaluating the statement, reading the private inputs or
+            #   running any proof system, and the dispatcher attested it. This
+            #   guide also told the model to promise the user that "the verifier
+            #   will know the statement is true".
+            #
+            # RE-ENABLE BAR: a real proof system with a verifier a third party
+            # can run, and a test that verifies a proof outside this process.
+            "NOT AVAILABLE — The Matrix has no zero-knowledge proof system, so it cannot produce a proof that anyone could verify."
+        ),
         "keywords": ["zk proof", "zero knowledge proof", "prove without revealing", "privacy proof"],
-        "follow_up": "What statement do you want to prove, and what private data should the proof be built from?",
-        "example_conversation": (
-            "User: I need to prove I have enough funds without showing my balance\n"
-            "Trinity: Zero-knowledge proofs are perfect for that. What's the statement you want to prove — something like 'balance is greater than X'?\n"
-            "User: Prove my balance is over 1000 USDC\n"
-            "Trinity: Generating a ZK proof that your balance exceeds 1,000 USDC. The verifier will know the statement is true without seeing your actual balance.\n"
-            "Trinity: [calls platform_action with action='zk_proof_generate', params={statement: 'balance > 1000', private_inputs: {actual_balance: 5000}}]"
+        "follow_up": (
+            "I can't generate a zero-knowledge proof — The Matrix has no proof system a verifier could check, so anything I handed you would not prove your statement. Selective disclosure of a credential you hold is real and shows only the fields you choose."
         ),
     },
 

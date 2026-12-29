@@ -335,19 +335,52 @@ class PrivacyService:
     async def generate_zk_proof(
         self, prover: str, statement: str, witness: dict | None = None,
     ) -> dict:
-        """Generate a zero-knowledge proof."""
-        proof_id = f"zkp_{uuid.uuid4().hex[:16]}"
-        record = {
-            "id": proof_id,
-            "status": "generated",
+        """Refuses. The platform has no zero-knowledge proof system.
+
+        This used to return ``{"status": "generated", "proof_hash":
+        f"0x{uuid4().hex}", "verifiable": True}`` without evaluating the
+        statement, reading the witness or running any prover: the "proof" was a
+        random hex string that nothing could verify, labelled verifiable.
+        ``generated`` is a real-outcome status and ``zk_proof_generate`` is in
+        the dispatcher's state-modifying set, so the invented proof was
+        attested as generated. It escaped the uuid-mint shape detector only
+        because it never stored the record.
+
+        twin-path: NOT ``did_identity``'s ``ZKPVerifier``. That class judges
+        private data the caller supplies and HMACs the verdict with a key held
+        only by this process, so the claim is self-asserted and only this
+        gateway can check the result: neither zero-knowledge nor verifiable by
+        anyone else. Delegating would swap a random string for a gateway digest
+        still called a zero-knowledge proof.
+
+        RE-ENABLE BAR: a real proof system — a circuit, a prover, and a
+        verifier a third party can run — with a test that verifies the proof
+        outside this process. Pinned by
+        tests/test_a_zero_knowledge_proof_is_not_invented.py.
+
+        The witness is never echoed: a refusal that repeated the private inputs
+        would leak exactly what such a proof exists to keep private.
+        """
+        logger.warning(
+            "generate_zk_proof refused for prover %s — no zero-knowledge proof "
+            "system is implemented; no proof was produced",
+            prover,
+        )
+        return {
+            "status": "error",
+            "error_category": "not_implemented",
+            "error": "zk_proof_not_implemented",
+            "success": False,
+            "message": (
+                "Zero-knowledge proofs are not available. The platform has no "
+                "proof system that a verifier could check, and it will not "
+                "return a proof it did not compute. No proof was generated."
+            ),
             "prover": prover,
             "statement": statement,
-            "proof_hash": f"0x{uuid.uuid4().hex}",
-            "verifiable": True,
-            "generated_at": time.time(),
+            "proof": None,
+            "verifiable": False,
         }
-        logger.info("ZK proof generated: id=%s", proof_id)
-        return record
 
     # ── REMOVED: private_vote (NEW-48) ────────────────────────────────
     #

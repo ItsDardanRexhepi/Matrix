@@ -16,7 +16,7 @@ The Matrix catalogues 195 discrete Web3 capabilities in 20 categories (`runtime/
 10. **Payments** (8) — Create Payment, Complete Payment, Send Payment, Transfer Stablecoin, Cross-border Remit; catalogued with `available: false`: Open Payment Channel, Route via Channel, Close Payment Channel
 11. **Cross-chain** (8) — all catalogued with `available: false`: Bridge Tokens, Bridge via CCIP, Cross-chain Message, Bridge via Hyperlane, Bridge via Wormhole, Bridge via Axelar, Bridge via Stargate, Query Remote Chain
 12. **Staking & Restake** (11) — Stake Tokens, Unstake Tokens, Claim Staking Rewards, Get Staking Position; catalogued with `available: false`: Restake on EigenLayer, Restake on Symbiotic, Restake on Karak, Delegate to Operator, Withdraw Restake, Liquid Stake with Lido, Liquid Stake (Rocket)
-13. **Privacy & ZK** (5) — Generate ZK Proof; catalogued with `available: false`: MPC Sign, Social Recovery, Create Session Key, Request Deletion
+13. **Privacy & ZK** (5) — all catalogued with `available: false`: Generate ZK Proof, MPC Sign, Social Recovery, Create Session Key, Request Deletion
 14. **Oracles & Data** (7) — Query Oracle Price, Request VRF Randomness, Query Weather Oracle; catalogued with `available: false`: Pull Pyth Update, Request RedStone Data, Query API3, Register Keeper Job
 15. **Storage** (5) — Pin to IPFS, Decentralized Store; catalogued with `available: false`: Store on Filecoin, Create Ceramic Stream, Write to OrbitDB
 16. **Compute & DePIN** (4) — Submit Legacy Compute; catalogued with `available: false`: Submit Compute Job, Rent DePIN Device, Claim Compute Reward

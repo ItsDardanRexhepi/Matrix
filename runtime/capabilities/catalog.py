@@ -345,7 +345,10 @@ CAPABILITIES: list[dict[str, Any]] = [
     _cap("query_remote_chain",      "Query Remote Chain",      "bridging", "ccip",         "query_remote_chain",      state_modifying=False, uses_paymaster=False, available=False),
 
     # ── Privacy & ZK ───────────────────────────────────────────────────────
-    _cap("zk_proof_generate",       "Generate ZK Proof",       "privacy", "privacy", "generate_zk_proof"),
+    # No proof system exists: generate_zk_proof refuses (it used to return a
+    # random hex string labelled verifiable). See
+    # tests/test_a_zero_knowledge_proof_is_not_invented.py.
+    _cap("zk_proof_generate",       "Generate ZK Proof",       "privacy", "privacy", "generate_zk_proof", available=False),
     _cap("mpc_sign",                "MPC Sign",                "privacy", "mpc", "mpc_sign",           subcategory="mpc", available=False),
     _cap("recover_wallet",          "Social Recovery",         "privacy", "mpc", "recover_wallet",     subcategory="recovery", available=False),
     _cap("create_session_key",      "Create Session Key",      "privacy", "mpc", "create_session_key", subcategory="session_keys", available=False),
