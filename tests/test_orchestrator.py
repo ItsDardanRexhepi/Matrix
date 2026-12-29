@@ -340,3 +340,40 @@ class TestDelegateTask:
         )
         assert "task.delegated" in events_emitted
         assert "task.completed" in events_emitted
+
+
+class TestMorpheusKeywordsMatchWords:
+    """Morpheus's keyword triggers match the start of a word, not any substring."""
+
+    @pytest.fixture
+    def orch(self, tmp_path):
+        loop = MagicMock()
+        loop.get_agent_prompt = MagicMock(return_value="")
+        return HivemindOrchestrator({"workspace": str(tmp_path), "agents": {}}, loop)
+
+    @pytest.mark.parametrize("message", [
+        "I made a mistake in my notes",
+        "my heartburn is back",
+        "I devote my weekends to it",
+    ])
+    def test_a_word_that_only_contains_a_keyword_is_not_irreversible(self, orch, message):
+        assert orch._detect_irreversible(message) is False
+
+    @pytest.mark.parametrize("message", [
+        "transfer 1 ETH to 0xabc",
+        "Deploying the contract now",
+        "stake 5 tokens",
+        "burn these",
+        "please SWAP them",
+    ])
+    def test_a_keyword_that_starts_a_word_is_irreversible(self, orch, message):
+        assert orch._detect_irreversible(message) is True
+
+    def test_a_word_containing_a_keyword_is_not_a_first_use(self, orch):
+        assert orch._detect_first_use("this variable is undefined", "s1") is None  # defi
+        assert orch._detect_first_use("I devote my weekends to it", "s1") is None  # vote
+        assert orch._detect_first_use("I'm blending a smoothie", "s1") is None  # lending
+        assert orch._detect_first_use("I want two loans", "s1") == "DeFi"
+
+    def test_inflected_keywords_still_count_as_first_use(self, orch):
+        assert orch._detect_first_use("show me my NFTs", "s2") == "NFTs"

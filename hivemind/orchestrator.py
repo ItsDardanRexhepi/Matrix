@@ -24,6 +24,7 @@ Extensible: adding a fourth agent requires one dict entry and one capability lis
 import asyncio
 import json
 import logging
+import re
 import threading
 import time
 import uuid
@@ -249,6 +250,20 @@ AGENT_CAPABILITIES = {
         ],
     },
 }
+
+
+def _mentions(text: str, keywords: list[str]) -> bool:
+    """True when some keyword starts a word in ``text`` (case-insensitive).
+
+    A keyword must begin at a word boundary but may run on, so "loans",
+    "deploying" and "nfts" count while "undefined" (defi), "devote" (vote),
+    "mistake" (stake) and "heartburn" (burn) do not. Plain substring matching
+    sent those to Morpheus as first-use DeFi/DAOs or irreversible actions.
+    """
+    lowered = text.lower()
+    return any(
+        re.search(r"(?<![a-z0-9])" + re.escape(kw), lowered) for kw in keywords
+    )
 
 
 class TaskRouter:
@@ -573,7 +588,7 @@ class HivemindOrchestrator:
 
     def _is_on_demand_morpheus(self, message: str) -> bool:
         triggers = ["explain", "what does this mean", "help me understand", "morpheus"]
-        return any(t in message.lower() for t in triggers)
+        return _mentions(message, triggers)
 
     def _detect_first_use(self, message: str, session_id: str) -> str | None:
         categories = {
@@ -584,18 +599,17 @@ class HivemindOrchestrator:
         }
         if session_id not in self._user_firsts:
             self._user_firsts[session_id] = set()
-        msg_lower = message.lower()
         for category, keywords in categories.items():
             if category in self._user_firsts[session_id]:
                 continue
-            if any(kw in msg_lower for kw in keywords):
+            if _mentions(message, keywords):
                 self._user_firsts[session_id].add(category)
                 return category
         return None
 
     def _detect_irreversible(self, message: str) -> bool:
         keywords = ["deploy", "execute contract", "transfer", "send eth", "send token", "burn", "swap", "stake"]
-        return any(kw in message.lower() for kw in keywords)
+        return _mentions(message, keywords)
 
     async def _invoke_morpheus(self, prompt: str, conversation: list[Message]) -> str:
         context = ReActContext(
