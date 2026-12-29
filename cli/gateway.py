@@ -18,6 +18,10 @@ CHECKOUT = checkout()
 HOME_DIR = home()
 PID_FILE = HOME_DIR / "data" / "gateway.pid"
 LOG_FILE = HOME_DIR / "data" / "gateway.log"
+# The port `matrix gateway start --port` handed the gateway, kept beside its
+# PID so that status, health and restart reach the gateway that is running
+# rather than the port the config names.
+PORT_FILE = HOME_DIR / "data" / "gateway.port"
 CONFIG_FILE = HOME_DIR / "matrix.config.json"
 
 # ── Colors ───────────────────────────────────────────────────────────────────
@@ -63,8 +67,27 @@ def _write_pid(pid: int) -> None:
     PID_FILE.write_text(str(pid))
 
 
+def _write_started_port(port: int | None) -> None:
+    if port is None:
+        PORT_FILE.unlink(missing_ok=True)
+    else:
+        PORT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        PORT_FILE.write_text(str(port))
+
+
 def _remove_pid() -> None:
     PID_FILE.unlink(missing_ok=True)
+    PORT_FILE.unlink(missing_ok=True)
+
+
+def _read_started_port() -> int | None:
+    """The port a running gateway was started on with --port, or None."""
+    if not PORT_FILE.exists() or _read_pid() is None:
+        return None
+    try:
+        return int(PORT_FILE.read_text().strip())
+    except ValueError:
+        return None
 
 
 # ── Config ───────────────────────────────────────────────────────────────────
@@ -75,10 +98,41 @@ def _load_config() -> dict:
     return json.loads(CONFIG_FILE.read_text())
 
 
-def _get_host_port() -> tuple[str, int]:
+def _env_port(env) -> int | None:
+    """The port the environment gives the gateway: PORT, then MATRIX_PORT.
+
+    The same order, and the same tolerance of a value that is not a number,
+    as gateway/server.py's _apply_env_overrides.
+    """
+    value = env.get("PORT") or env.get("MATRIX_PORT")
+    if value:
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _get_host_port(env=None) -> tuple[str, int]:
+    """Where the gateway listens: what it was started on with --port, else
+    what it reads itself — MATRIX_HOST and PORT / MATRIX_PORT over the config's
+    gateway.host and gateway.port."""
+    env = os.environ if env is None else env
     config = _load_config()
-    gw = config.get("gateway", {})
-    return gw.get("host", "0.0.0.0"), gw.get("port", 18790)
+    gw = config.get("gateway", {}) or {}
+    host = env.get("MATRIX_HOST") or gw.get("host", "0.0.0.0")
+    port = _read_started_port() or _env_port(env) or gw.get("port", 18790)
+    return host, port
+
+
+def _health_url(host: str, port: int) -> str:
+    """The /health address of a gateway listening on host:port. A gateway on
+    every interface (0.0.0.0, ::, or no host) is asked on localhost."""
+    if host in ("", "0.0.0.0", "::", "[::]"):
+        host = "localhost"
+    elif ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    return f"http://{host}:{port}/health"
 
 
 def _server_command() -> list[str]:
@@ -114,6 +168,15 @@ def cmd_start(args) -> None:
     host, port = _get_host_port()
     command = _server_command()
 
+    # --port is handed to the gateway as PORT, the variable it reads first
+    # (gateway/server.py _apply_env_overrides). It used to be parsed and
+    # dropped, so the gateway came up on the config's port whatever was asked.
+    env = os.environ.copy()
+    override = getattr(args, "port", None)
+    if override is not None:
+        port = override
+        env["PORT"] = str(override)
+
     if args.daemon:
         # Background mode
         LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -127,9 +190,11 @@ def cmd_start(args) -> None:
             stdin=subprocess.DEVNULL,
             stdout=log_fd,
             stderr=log_fd,
+            env=env,
             start_new_session=True,
         )
         _write_pid(proc.pid)
+        _write_started_port(override)
 
         # Wait briefly to confirm it started
         time.sleep(1.5)
@@ -155,8 +220,7 @@ def cmd_start(args) -> None:
         LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         log_fd = open(LOG_FILE, "a")
 
-        env = os.environ.copy()
-        if not args.verbose:
+        if not getattr(args, "verbose", False):
             env["MATRIX_LOG_LEVEL"] = "WARNING"
 
         proc = subprocess.Popen(
@@ -167,6 +231,7 @@ def cmd_start(args) -> None:
             env=env,
         )
         _write_pid(proc.pid)
+        _write_started_port(override)
 
         # Wait briefly to confirm it started
         time.sleep(1.5)
@@ -286,7 +351,7 @@ def cmd_status(args) -> None:
     # Try a health check
     try:
         import urllib.request
-        req = urllib.request.urlopen(f"http://localhost:{port}/health", timeout=3)
+        req = urllib.request.urlopen(_health_url(host, port), timeout=3)
         if req.status == 200:
             data = json.loads(req.read())
             uptime = data.get("uptime_seconds", 0)
@@ -302,8 +367,11 @@ def cmd_status(args) -> None:
 
 
 def cmd_restart(args) -> None:
-    """Restart the gateway server."""
+    """Restart the gateway server, on the port it was started on with --port
+    if it was."""
     pid = _read_pid()
+    if getattr(args, "port", None) is None:
+        args.port = _read_started_port()
     if pid:
         _info("Stopping current instance...")
         cmd_stop(args)
@@ -372,8 +440,13 @@ def register_gateway_commands(subparsers) -> None:
     status.set_defaults(func=cmd_status)
 
     # restart
-    restart = gw_sub.add_parser("restart", help="Restart the gateway")
-    restart.set_defaults(func=cmd_restart)
+    restart = gw_sub.add_parser(
+        "restart", help="Restart the gateway (in the background)")
+    restart.add_argument(
+        "-p", "--port", type=int, default=None,
+        help="Override gateway port (default: the port it was started on)",
+    )
+    restart.set_defaults(func=cmd_restart, daemon=True)
 
     # logs
     logs = gw_sub.add_parser("logs", help="View gateway logs")

@@ -52,19 +52,23 @@ def cmd_health(args) -> None:
         _error("No config found. Run: matrix setup")
         sys.exit(1)
 
-    config = json.loads(CONFIG_FILE.read_text())
-    port = config.get("gateway", {}).get("port", 18790)
+    # The address the gateway listens on, as `matrix gateway status` reads it:
+    # the port it was started on with --port, else MATRIX_HOST and PORT /
+    # MATRIX_PORT over the config (cli/gateway.py).
+    from cli.gateway import _get_host_port, _health_url
+    host, port = _get_host_port()
+    url = _health_url(host, port)
 
     # Only the request is inside the try: a gateway that answered is reachable,
     # whatever its answer holds.
     try:
         import urllib.request
-        req = urllib.request.urlopen(f"http://localhost:{port}/health", timeout=5)
+        req = urllib.request.urlopen(url, timeout=5)
         data = json.loads(req.read())
     except Exception:
         print()
         print(f"  {RED}●{NC} {BOLD}Gateway not reachable{NC}")
-        print(f"  {DIM}Tried:{NC} http://localhost:{port}/health")
+        print(f"  {DIM}Tried:{NC} {url}")
         print()
         _info(f"Start with: {CYAN}matrix gateway start{NC}")
         sys.exit(1)
