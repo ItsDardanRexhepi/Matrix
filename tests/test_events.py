@@ -222,6 +222,13 @@ class TestEventFiltering:
         results = event_bus.get_events(limit=3)
         assert len(results) == 3
 
+    @pytest.mark.asyncio
+    async def test_a_limit_of_zero_returns_no_events(self, event_bus):
+        for _ in range(4):
+            await event_bus.emit(AgentEvent(type=EventType.AGENT_IDLE, source_agent="neo"))
+        assert event_bus.get_events(limit=0) == []
+        assert event_bus.get_events(limit=-2) == []
+
 
 class TestAgentEventSerialization:
     """AgentEvent to_dict / from_dict round-trip."""

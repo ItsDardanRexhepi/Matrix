@@ -201,6 +201,10 @@ class EventBus:
             ]
         if session_id:
             events = [e for e in events if e.session_id == session_id]
+        # events[-0:] is the whole list, so a limit of 0 (or less) returned
+        # every event instead of none.
+        if limit <= 0:
+            return []
         return events[-limit:]
 
     def clear_log(self):
