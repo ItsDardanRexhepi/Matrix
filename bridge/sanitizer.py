@@ -5,8 +5,10 @@ Re-validates that no private data, security layer references, Matrix-specific
 routing, or closed-source content leaked through the export pipeline. This is
 the second line of defense after the Matrix-side exporter.
 
-If ANY violation is found, the component is BLOCKED from deployment and an
-alert is sent via Telegram.
+If ANY violation is found, the result's ``is_clean`` is False and
+ComponentDeployer refuses to deploy the component. The validator itself sends
+no alert (Telegram is gone from the bridge); the approval request built from
+the result lists the violations for the owner.
 """
 
 from __future__ import annotations
