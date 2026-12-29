@@ -289,7 +289,10 @@ CAPABILITIES: list[dict[str, Any]] = [
     _cap("social_gate",             "Gated Social Content",    "social", "social", "create_token_gate"),
     _cap("community_create",        "Create Community",        "social", "social", "create_community", feed_event="community_created"),
     _cap("send_message",            "Send Message (XMTP)",     "social", "social", "share_proof",       protocol="xmtp"),
-    _cap("message_encrypt",         "Encrypted Message",       "social", "social", "send_encrypted_message"),
+    # No messaging client: send_encrypted_message refuses (it used to answer
+    # "sent" for a message it never sent). See
+    # tests/test_an_encrypted_message_nobody_sent_is_not_reported_sent.py.
+    _cap("message_encrypt",         "Encrypted Message",       "social", "social", "send_encrypted_message", available=False),
     _cap("create_lens_profile",     "Create Lens Profile",     "social", "social_protocols", "create_lens_profile",     protocol="lens",    available=False),
     _cap("publish_cast",            "Publish Farcaster Cast",  "social", "social_protocols", "publish_cast",            protocol="farcaster", available=False),
     _cap("push_subscribe",          "Subscribe to Push",       "social", "social_protocols", "push_subscribe",          protocol="push",    available=False),

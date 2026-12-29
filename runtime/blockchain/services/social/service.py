@@ -627,17 +627,48 @@ class SocialService:
     async def send_encrypted_message(
         self, sender: str, recipient: str, content: str, protocol: str = "xmtp",
     ) -> dict:
-        """Send an encrypted message via XMTP or similar."""
-        msg_id = f"emsg_{uuid.uuid4().hex[:16]}"
-        record = {
-            "id": msg_id,
-            "status": "sent",
+        """Refuses. No encrypted-messaging client is wired to this service.
+
+        This used to return ``{"status": "sent", "encrypted": True,
+        "content_hash": "0x<random uuid>"}`` while contacting no XMTP client,
+        encrypting nothing and storing nothing a recipient could read; the
+        "content hash" was a second uuid4, not a hash of the content. ``sent``
+        is a real-outcome status, so the dispatcher attested a delivery that
+        never happened. It was a D7 fake-delivery instance
+        (tests/test_fake_delivery_detector.py), and the gateway's own message
+        route already answers 501 rather than pointing here.
+
+        ``self.messaging`` (XMTPMessaging) is NOT a twin to delegate to: it
+        keeps conversations in this process only, its "ciphertext" is a SHA-256
+        digest that cannot be decrypted, and it labels that
+        ``X25519-XMTP-AES256GCM``. Routing here would swap one claim of
+        encryption for another.
+
+        RE-ENABLE BAR: a real client that encrypts to the recipient's key and
+        hands the envelope to the network, with a test that reads the message
+        back as the recipient. Pinned by
+        tests/test_an_encrypted_message_nobody_sent_is_not_reported_sent.py.
+
+        The content is never echoed back: it was meant for one recipient.
+        """
+        logger.warning(
+            "send_encrypted_message refused (protocol=%s) — no encrypted "
+            "messaging client is configured; nothing was sent",
+            protocol,
+        )
+        return {
+            "status": "error",
+            "error_category": "not_implemented",
+            "error": "encrypted_messaging_not_implemented",
+            "success": False,
+            "message": (
+                "Encrypted messaging is not available. The platform has no "
+                "client that encrypts to the recipient and delivers the "
+                "message, so nothing was sent and nothing was encrypted."
+            ),
             "sender": sender,
             "recipient": recipient,
-            "content_hash": f"0x{uuid.uuid4().hex[:32]}",
             "protocol": protocol,
-            "encrypted": True,
-            "sent_at": time.time(),
+            "sent": False,
+            "encrypted": False,
         }
-        logger.info("Encrypted message sent: id=%s", msg_id)
-        return record

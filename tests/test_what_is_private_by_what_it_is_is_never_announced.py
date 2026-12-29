@@ -106,13 +106,19 @@ def _dispatcher(feed) -> ServiceDispatcher:
 
 
 async def test_an_encrypted_direct_message_is_not_announced(feed):
+    """`send_encrypted_message` now refuses (it used to answer "sent" for a
+    message no client sent — tests/test_an_encrypted_message_nobody_sent_is_not_reported_sent.py),
+    so the dispatcher hands the feed nothing at all. The door's own refusal of
+    the action, should one ever succeed, is driven directly in
+    test_the_door_refuses_every_name_that_runs_a_private_operation."""
     d = _dispatcher(feed)
     out = json.loads(await d.execute("message_encrypt", params={
         "sender": USER, "recipient": OTHER, "content": "meet me at nine"},
         caller_identity=USER))
     await feed.settle()
-    assert out["status"] == "ok" and feed.handed == 1, (
-        f"premise: the message was sent and handed to the feed: {out}")
+    assert out.get("call_outcome") == "failure", (
+        f"premise: the platform cannot send the message and says so: {out}")
+    assert feed.handed == 0, "a refused message was handed to the public feed"
     assert await feed.stored() == [], (
         "an encrypted direct message was announced on the public feed under "
         f"its sender's address: {await feed.stored()}")

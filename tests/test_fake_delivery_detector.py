@@ -199,9 +199,9 @@ KNOWN_FAKE_DELIVERY = {
     # changes — but it no longer says "completed": it returns
     # recorded_unsettled with settled/value_moved False and a disclosure, so
     # it claims nothing reached anyone.
-    # No store write at all, and the content_hash is a second uuid4 — not a
-    # hash of the content. No XMTP client is contacted.
-    "services/social/service.py::SocialService.send_encrypted_message",
+    # social.send_encrypted_message STRUCK (2 -> 1): it refuses at the leaf
+    # with not_implemented instead of answering "sent" for a message no client
+    # sent (tests/test_an_encrypted_message_nobody_sent_is_not_reported_sent.py).
     # No store write at all: rights are declared transferred and nothing
     # records who holds them.
     "services/nft_services/rights.py::RightsManagement.transfer_rights",
@@ -227,13 +227,14 @@ def test_the_inventory_only_shrinks():
 
 def test_the_measured_count_is_recorded():
     """BURN-DOWN: 6 at introduction (2026-08-11) -> 5 (NEW-85) -> 3 (NEW-86/87)
-    -> 2 (attest-money F19, gaming.trade_item).
+    -> 2 (attest-money F19, gaming.trade_item) -> 1 (social.send_encrypted_message
+    refuses).
 
-    All three cross-border instances are cleared, and so is gaming's. The
-    remaining two are in social and nft_services.
+    All three cross-border instances are cleared, and so are gaming's and
+    social's. The remaining one is in nft_services.
     """
-    assert len(KNOWN_FAKE_DELIVERY) == 2
-    assert len(find_fake_delivery()) == 2
+    assert len(KNOWN_FAKE_DELIVERY) == 1
+    assert len(find_fake_delivery()) == 1
 
 
 def test_the_axis_that_justifies_a_second_detector_still_holds():

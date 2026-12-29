@@ -3473,23 +3473,23 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
     },
 
     "message_encrypt": {
-        "action_name": "message_encrypt",
-        "description": "Send an end-to-end encrypted message via XMTP.",
-        "required_params": [
-            {"name": "recipient", "type": "string", "description": "Recipient wallet address or ENS name.", "example": "alice.eth"},
-            {"name": "message", "type": "string", "description": "The message content.", "example": "Hey, let's discuss the proposal privately."},
-        ],
-        "optional_params": [
-            {"name": "attachments", "type": "array", "description": "List of attachment references.", "default": []},
-        ],
+        "unavailable": True,
+        "description": (
+            # DEFECT HISTORY, kept beside the code it protects.
+            #
+            #   `SocialService.send_encrypted_message` returned status 'sent'
+            #   and `encrypted: True` with a random content hash, contacting no
+            #   XMTP client and storing nothing, and this guide had the model
+            #   tell the user "Only Alice can read it" about a message Alice
+            #   never received.
+            #
+            # RE-ENABLE BAR: a real client that encrypts to the recipient and
+            # delivers, with a test that reads the message back as them.
+            "NOT AVAILABLE — The Matrix has no encrypted-messaging client, so it cannot send an encrypted message to anyone."
+        ),
         "keywords": ["encrypted message", "private message", "xmtp", "secure message", "encrypted chat"],
-        "follow_up": "Who do you want to message, and what should it say?",
-        "example_conversation": (
-            "User: I need to send a private message to alice.eth\n"
-            "Trinity: I'll send it end-to-end encrypted via XMTP. What would you like to say?\n"
-            "User: Hey Alice, let's discuss the proposal privately\n"
-            "Trinity: Sending an encrypted message to alice.eth via XMTP. Only Alice can read it.\n"
-            "Trinity: [calls platform_action with action='message_encrypt', params={recipient: 'alice.eth', message: 'Hey, let\\'s discuss the proposal privately.'}]"
+        "follow_up": (
+            "I can't send an encrypted message — The Matrix has no messaging client that encrypts to the recipient and delivers it, so nothing would reach them. You'll need to message them from a wallet messaging app directly."
         ),
     },
 
