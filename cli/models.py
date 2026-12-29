@@ -45,8 +45,24 @@ def _settings_for(model_cfg: dict, key: str) -> dict:
     return dict(providers.get(key) or model_cfg.get(key) or {})
 
 
-def _key_for(spec, settings: dict) -> str:
-    return settings.get("api_key") or os.environ.get(spec.env_var, "") if spec.env_var else ""
+def _key_for(spec, settings: dict, env=None) -> str:
+    """The key the gateway would use for *spec*: its environment variable when
+    that is set, else the config's api_key unless it is still a placeholder.
+
+    The same order as runtime/config/validation.py's env bridge, which copies
+    the variable over the config's value and drops a placeholder. This read
+    the config first, so a copied example config's ``YOUR_..._API_KEY`` was
+    sent to the provider in place of the key in the environment; and, by
+    operator precedence, a provider with no variable got no key at all.
+    """
+    from runtime.config.validation import is_placeholder
+
+    env = os.environ if env is None else env
+    from_env = (env.get(spec.env_var, "") if spec.env_var else "").strip()
+    if from_env:
+        return from_env
+    configured = str(settings.get("api_key") or "").strip()
+    return "" if not configured or is_placeholder(configured) else configured
 
 
 def _listing(spec, settings):
