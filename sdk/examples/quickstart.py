@@ -5,17 +5,23 @@ The Matrix SDK Quickstart — demonstrates basic usage of the MatrixClient.
 Before running:
 1. Start the Matrix gateway: python -m gateway.server
 2. Run this script: python -m sdk.examples.quickstart
+
+Steps 3 to 5 (Neo, /status and memory) take the gateway's operator key on a
+gateway that has one set: the example passes MATRIX_API_KEY from the
+environment as MatrixClient's api_key. Without it such a gateway refuses
+them (403 for Neo, 401 for the others) and the example says so and stops.
 """
 
 import asyncio
+import os
 import sys
 sys.path.insert(0, ".")
 
-from sdk import MatrixClient
+from sdk import MatrixAPIError, MatrixClient
 
 
 async def main():
-    client = MatrixClient("http://localhost:18790")
+    client = MatrixClient("http://localhost:18790", api_key=os.environ.get("MATRIX_API_KEY"))
     print(f"Connected: {client}")
 
     # 1. Health check
@@ -35,6 +41,16 @@ async def main():
     response = await client.achat("Hello Trinity! What can you help me with?")
     print(f"Trinity: {response.text[:200]}")
 
+    try:
+        await operator_steps(client)
+    except MatrixAPIError as e:
+        print(f"Refused ({e.status}): set MATRIX_API_KEY to the gateway's operator key")
+        return
+
+    print("\nQuickstart complete!")
+
+
+async def operator_steps(client: MatrixClient):
     # 3. Ask Neo to do something
     print("\n── Neo Execution ──")
     response = await client.achat("List the files in the current directory", agent="neo")
@@ -55,8 +71,6 @@ async def main():
     await client.amemory_write("neo", "sdk_test", "quickstart completed")
     memory = await client.amemory_read("neo")
     print(f"Neo memory: {memory}")
-
-    print("\nQuickstart complete!")
 
 
 if __name__ == "__main__":
