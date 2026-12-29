@@ -233,3 +233,36 @@ def test_a_pending_request_is_approved_by_the_owner():
 
 def test_safe_relative_path_keeps_a_nested_name():
     assert str(safe_relative_path("lib/util.py")) == "lib/util.py"
+
+
+# ── the iOS package says its routes are a plan ────────────────────────────
+
+def test_the_ios_package_does_not_claim_routes_the_gateway_lacks(tmp_path):
+    """MobileConverter lists four API routes and four Trinity routes per
+    component. The gateway registers none of them; if it starts to, the
+    manifest's routes_served_by_gateway (False) must be re-derived."""
+    import re
+    from pathlib import Path
+
+    from bridge.mobile_converter import REQUIRED_COMPONENTS, MobileConverter
+
+    root = Path(__file__).resolve().parent.parent
+    literal_routes = set()
+    for source in (root / "gateway").glob("*.py"):
+        literal_routes |= set(re.findall(r'"(/api/v1/[^"\s{}]*)"', source.read_text(encoding="utf-8")))
+    assert "/api/v1/iap/verify" in literal_routes, "the route scan reads nothing; re-derive it"
+
+    runtime = tmp_path / "services"
+    for name in REQUIRED_COMPONENTS:
+        (runtime / name).mkdir(parents=True)
+    converter = MobileConverter(runtime_dir=str(runtime), output_dir=str(tmp_path / "ios"))
+    result = run(converter.package_all())
+    assert result.components_packaged == len(REQUIRED_COMPONENTS), result.errors
+
+    listed = set()
+    for name in REQUIRED_COMPONENTS:
+        config = json.loads((tmp_path / "ios" / name / "ios_config.json").read_text())
+        listed |= {e["path"] for e in config["api_endpoints"]}
+        listed |= {r["route"] for r in config["trinity_routes"]}
+    assert not listed & literal_routes, sorted(listed & literal_routes)
+    assert result.package_manifest["routes_served_by_gateway"] is False

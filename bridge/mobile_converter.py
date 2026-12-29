@@ -13,6 +13,16 @@ MTRX iOS app. Generates:
     - XMTP messaging channel config
 
 Guard: Verifies configured components are deployed before packaging
+
+What this produces is configuration for the iOS app: JSON files under the
+output directory describing routes, triggers and hooks. It wires nothing.
+The gateway serves none of the per-component routes listed
+(``/api/v1/<component>/status|execute|config|trigger`` and
+``/api/v1/trinity/<component>/...``; a request for
+``/api/v1/dashboard/status`` reaches the dashboard route for an address
+named "status"), and each ``*_integration`` flag in the result means that
+integration's config file was written, nothing more. The package manifest
+says so in ``routes_served_by_gateway: false``.
 """
 
 from __future__ import annotations
@@ -368,6 +378,9 @@ class MobileConverter:
             "min_ios_version": self.config.min_ios_version,
             "packaged_at": time.time(),
             "components": [c.component_name for c in components],
+            # The routes listed in the component configs are a plan: the
+            # gateway serves none of them (see the module docstring).
+            "routes_served_by_gateway": False,
             "total_components": len(components),
             "total_api_endpoints": result.total_api_endpoints,
             "integrations": {
