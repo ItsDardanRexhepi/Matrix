@@ -534,35 +534,71 @@ class SocialService:
     async def create_token_gate(
         self, creator: str, token_address: str, min_balance: float, resource: str,
     ) -> dict:
-        """Create a token-gated access rule."""
-        gate_id = f"gate_{uuid.uuid4().hex[:16]}"
-        record = {
-            "id": gate_id,
-            "status": "active",
+        """Refuses. Nothing on the platform checks a gate before serving content.
+
+        This used to mint ``gate_{uuid4}`` and answer ``"status": "active"``
+        without storing the gate anywhere; and no read path consults a gate, so
+        even a stored one would be a lock that opens for everyone. ``active``
+        is a real-outcome status, so the dispatcher attested it. The gateway's
+        own gate route already answers 501 for this reason.
+
+        RE-ENABLE BAR: a content read that checks the gate, with a test where a
+        wallet below ``min_balance`` is refused. Pinned by
+        tests/test_a_gate_and_a_paywall_nothing_enforces_are_not_active.py.
+        """
+        logger.warning(
+            "create_token_gate refused for %s — no read path enforces a token "
+            "gate; nothing was created", creator,
+        )
+        return {
+            "status": "error",
+            "error_category": "not_implemented",
+            "error": "token_gate_not_implemented",
+            "success": False,
+            "message": (
+                "Token-gated content is not available. Nothing on the platform "
+                "checks a gate before serving content, so a gate would not keep "
+                "anyone out. No gate was created."
+            ),
             "creator": creator,
             "token_address": token_address,
             "min_balance": min_balance,
             "resource": resource,
-            "created_at": time.time(),
+            "active": False,
         }
-        logger.info("Token gate created: id=%s", gate_id)
-        return record
 
     async def setup_monetization(
         self, creator: str, monetization_type: str, params: dict | None = None,
     ) -> dict:
-        """Set up creator monetization."""
-        mon_id = f"mon_{uuid.uuid4().hex[:16]}"
-        record = {
-            "id": mon_id,
-            "status": "active",
+        """Refuses. Nothing on the platform charges for a creator's content.
+
+        This used to mint ``mon_{uuid4}`` and answer ``"status": "active"``
+        without storing anything, and no path charges a subscriber, takes a tip
+        or meters a view against such a record. ``active`` is a real-outcome
+        status, so the dispatcher attested a paywall that existed nowhere.
+
+        RE-ENABLE BAR: a charge path that reads the configuration, with a test
+        that a payment it takes is the one configured. Pinned by
+        tests/test_a_gate_and_a_paywall_nothing_enforces_are_not_active.py.
+        """
+        logger.warning(
+            "setup_monetization refused for %s (type=%s) — no charge path "
+            "exists; nothing was set up", creator, monetization_type,
+        )
+        return {
+            "status": "error",
+            "error_category": "not_implemented",
+            "error": "monetization_not_implemented",
+            "success": False,
+            "message": (
+                "Creator monetization is not available. Nothing on the platform "
+                "charges subscribers, takes tips or meters views, so nothing was "
+                "set up and nothing will be earned from it."
+            ),
             "creator": creator,
             "monetization_type": monetization_type,
-            "params": params or {},
-            "created_at": time.time(),
+            "active": False,
         }
-        logger.info("Monetization setup: id=%s type=%s", mon_id, monetization_type)
-        return record
 
     async def create_community(
         self, creator: str, name: str, description: str = "", token_gate: dict | None = None,

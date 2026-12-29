@@ -286,7 +286,10 @@ CAPABILITIES: list[dict[str, Any]] = [
     _cap("create_social_profile",   "Create Social Profile",   "social", "social", "create_profile", feed_event="profile_created"),
     _cap("update_social_profile",   "Update Social Profile",   "social", "social", "update_profile"),
     _cap("social_post",             "Social Post",             "social", "social", "publish_post", feed_event="social_post_published"),
-    _cap("social_gate",             "Gated Social Content",    "social", "social", "create_token_gate"),
+    # create_token_gate / setup_monetization refuse: nothing enforces a gate
+    # or charges for content. See
+    # tests/test_a_gate_and_a_paywall_nothing_enforces_are_not_active.py.
+    _cap("social_gate",             "Gated Social Content",    "social", "social", "create_token_gate", available=False),
     _cap("community_create",        "Create Community",        "social", "social", "create_community", feed_event="community_created"),
     _cap("send_message",            "Send Message (XMTP)",     "social", "social", "share_proof",       protocol="xmtp"),
     # No messaging client: send_encrypted_message refuses (it used to answer
@@ -300,7 +303,7 @@ CAPABILITIES: list[dict[str, Any]] = [
     _cap("launch_creator_coin",     "Launch Creator Coin",     "social", "social_protocols", "launch_creator_coin",     available=False),
 
     # ── Creator Economy ────────────────────────────────────────────────────
-    _cap("creator_monetize",        "Monetize Content",        "creator", "social", "setup_monetization"),
+    _cap("creator_monetize",        "Monetize Content",        "creator", "social", "setup_monetization", available=False),
     _cap("mint_sound",              "Mint Sound.xyz Drop",     "creator", "creator_platforms", "mint_sound",            protocol="sound",     available=False),
     _cap("publish_mirror_post",     "Publish Mirror Post",     "creator", "creator_platforms", "publish_mirror_post",   protocol="mirror",    available=False),
     _cap("publish_paragraph_post",  "Publish Paragraph Post",  "creator", "creator_platforms", "publish_paragraph_post",protocol="paragraph", available=False),

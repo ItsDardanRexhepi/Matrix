@@ -3405,47 +3405,40 @@ INTENT_ACTION_MAP: dict[str, dict[str, Any]] = {
     },
 
     "social_gate": {
-        "action_name": "social_gate",
-        "description": "Create token-gated content accessible only to holders of a specific token.",
-        "required_params": [
-            {"name": "content", "type": "string", "description": "The gated content.", "example": "Exclusive alpha on the upcoming launch..."},
-            {"name": "required_token", "type": "string", "description": "Token address or name required for access.", "example": "0xtoken..."},
-            {"name": "min_balance", "type": "number", "description": "Minimum token balance needed to access.", "example": 100.0},
-        ],
-        "optional_params": [
-            {"name": "expiry", "type": "string", "description": "When the gated content expires.", "default": None},
-        ],
+        "unavailable": True,
+        "description": (
+            # DEFECT HISTORY, kept beside the code it protects.
+            #
+            #   `SocialService.create_token_gate` answered 'active' for a gate it
+            #   never stored and nothing ever checked, and this guide had the
+            #   model say "Non-holders will see that it's locked".
+            #
+            # RE-ENABLE BAR: a content read that enforces the gate, with a test
+            # where a wallet below the minimum balance is refused.
+            "NOT AVAILABLE — The Matrix has nothing that checks a token gate before serving content, so it cannot keep gated content from non-holders."
+        ),
         "keywords": ["token gate", "gated content", "members only", "token holders only", "exclusive content"],
-        "follow_up": "What's the content, which token is required for access, and what's the minimum holding?",
-        "example_conversation": (
-            "User: I want to create exclusive content for my token holders\n"
-            "Trinity: Token-gating — nice. What content do you want to share, which token do holders need, and what's the minimum balance for access?\n"
-            "User: A strategy update, holders of my ALPHA token need at least 100\n"
-            "Trinity: Creating token-gated content accessible only to wallets holding 100+ ALPHA tokens. Non-holders will see that it's locked.\n"
-            "Trinity: [calls platform_action with action='social_gate', params={content: 'Exclusive alpha on the upcoming launch...', required_token: 'ALPHA', min_balance: 100.0}]"
+        "follow_up": (
+            "I can't token-gate content — nothing on The Matrix checks a gate before serving content, so non-holders would still see it."
         ),
     },
 
     "creator_monetize": {
-        "action_name": "creator_monetize",
-        "description": "Set up creator monetization — tips, subscriptions, or pay-per-view.",
-        "required_params": [
-            {"name": "creator_address", "type": "string", "description": "Wallet address of the creator.", "example": "0xcreator..."},
-            {"name": "monetization_type", "type": "string", "description": "Type of monetization (tips, subscription, ppv).", "example": "subscription"},
-        ],
-        "optional_params": [
-            {"name": "price", "type": "number", "description": "Subscription price or PPV cost.", "default": None},
-            {"name": "asset", "type": "string", "description": "Token to accept payments in.", "default": "USDC"},
-            {"name": "interval", "type": "string", "description": "Billing interval for subscriptions.", "default": "monthly"},
-        ],
+        "unavailable": True,
+        "description": (
+            # DEFECT HISTORY, kept beside the code it protects.
+            #
+            #   `SocialService.setup_monetization` answered 'active' for a
+            #   configuration it never stored, with no charge path anywhere, and
+            #   this guide had the model promise "Subscribers pay on-chain and get
+            #   continuous access".
+            #
+            # RE-ENABLE BAR: a charge path that reads the configuration.
+            "NOT AVAILABLE — The Matrix has no path that charges for a creator's content, so tips, subscriptions and pay-per-view cannot be set up."
+        ),
         "keywords": ["creator monetize", "monetize content", "set up tips", "creator earnings", "content monetization"],
-        "follow_up": "What type of monetization do you want — tips, subscriptions, or pay-per-view? And what's the pricing?",
-        "example_conversation": (
-            "User: I want to monetize my content with subscriptions\n"
-            "Trinity: Great idea. What should the subscription price be, and which token do you want to accept?\n"
-            "User: $10 USDC per month\n"
-            "Trinity: Setting up monthly subscriptions at 10 USDC for your content. Subscribers pay on-chain and get continuous access.\n"
-            "Trinity: [calls platform_action with action='creator_monetize', params={creator_address: '0xcreator', monetization_type: 'subscription', price: 10.0}]"
+        "follow_up": (
+            "I can't set up monetization — nothing on The Matrix charges subscribers, takes tips or meters views yet, so you wouldn't earn anything from it."
         ),
     },
 
