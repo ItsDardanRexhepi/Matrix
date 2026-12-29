@@ -155,3 +155,35 @@ def test_the_gateway_reads_port_first():
               if isinstance(n, ast.FunctionDef) and n.name == "_apply_env_overrides")
     text = ast.get_source_segment(source, fn)
     assert 'os.environ.get("PORT") or os.environ.get("MATRIX_PORT")' in text
+
+
+class _Answer:
+    status = 200
+
+    def __init__(self, body):
+        self._body = json.dumps(body).encode()
+
+    def read(self):
+        return self._body
+
+
+def test_no_uptime_is_shown_that_health_does_not_send(home, started, monkeypatch, capsys):
+    """/health carries no uptime_seconds (gateway/server.py handle_health), and
+    both commands printed "0h 0m" for it."""
+    import urllib.request
+    health = {"status": "ok", "agents": ["neo", "trinity"], "model_provider": "ollama", "models": {}}
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: _Answer(health))
+    _start()
+    capsys.readouterr()
+    gw.cmd_status(SimpleNamespace())
+    info.cmd_health(SimpleNamespace())
+    out = capsys.readouterr().out
+    assert "0h 0m" not in out
+    assert "Up" not in out
+    assert "ollama" in out and "neo, trinity" in out
+
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda url, timeout: _Answer({**health, "uptime_seconds": 3725.0}))
+    info.cmd_health(SimpleNamespace())
+    assert "1h 2m" in capsys.readouterr().out
+

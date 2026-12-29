@@ -135,6 +135,21 @@ def _health_url(host: str, port: int) -> str:
     return f"http://{host}:{port}/health"
 
 
+def _uptime(data) -> str | None:
+    """How long the gateway has been up, as "3h 12m", when its answer says.
+
+    /health (gateway/server.py handle_health) carries no uptime: that is in
+    the key-gated /status. Both commands that read /health printed "0h 0m"
+    for the field it never sends; they now print it only when it is there.
+    """
+    if not isinstance(data, dict):
+        return None
+    uptime = data.get("uptime_seconds")
+    if isinstance(uptime, bool) or not isinstance(uptime, (int, float)):
+        return None
+    return f"{int(uptime // 3600)}h {int((uptime % 3600) // 60)}m"
+
+
 def _server_command() -> list[str]:
     """How the gateway process is started.
 
@@ -354,10 +369,9 @@ def cmd_status(args) -> None:
         req = urllib.request.urlopen(_health_url(host, port), timeout=3)
         if req.status == 200:
             data = json.loads(req.read())
-            uptime = data.get("uptime_seconds", 0)
-            hours = int(uptime // 3600)
-            mins = int((uptime % 3600) // 60)
-            print(f"  {DIM}Up:{NC}   {hours}h {mins}m")
+            uptime = _uptime(data)
+            if uptime:
+                print(f"  {DIM}Up:{NC}   {uptime}")
             print(f"  {GREEN}●{NC} Health: {GREEN}OK{NC}")
         else:
             print(f"  {YELLOW}●{NC} Health: responded with {req.status}")

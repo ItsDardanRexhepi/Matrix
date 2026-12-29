@@ -75,16 +75,19 @@ def cmd_health(args) -> None:
 
     print()
     print(f"  {GREEN}●{NC} {BOLD}Gateway healthy{NC}")
-    print(f"  {DIM}Status:{NC}  {data.get('status', 'unknown')}")
+    status = data.get("status", "unknown") if isinstance(data, dict) else "unknown"
+    print(f"  {DIM}Status:{NC}  {status}")
     print(f"  {DIM}Port:{NC}    {port}")
 
-    uptime = data.get("uptime_seconds", 0)
-    hours = int(uptime // 3600)
-    mins = int((uptime % 3600) // 60)
-    print(f"  {DIM}Uptime:{NC}  {hours}h {mins}m")
+    from cli.gateway import _uptime
+    uptime = _uptime(data)
+    if uptime:
+        print(f"  {DIM}Uptime:{NC}  {uptime}")
+    if isinstance(data, dict) and data.get("model_provider"):
+        print(f"  {DIM}Model:{NC}   {data['model_provider']}")
 
     # /health lists the enabled agents by name (gateway/server.py handle_health).
-    agents = data.get("agents") or []
+    agents = (data.get("agents") if isinstance(data, dict) else None) or []
     if agents:
         print(f"  {DIM}Agents:{NC}  {', '.join(str(name) for name in agents)}")
 
