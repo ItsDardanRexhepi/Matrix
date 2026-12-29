@@ -289,3 +289,44 @@ class TestAgentSessionSerialization:
         assert restored.state == original.state
         assert restored.message_count == original.message_count
         assert restored.metadata == original.metadata
+
+
+class TestSessionIdStaysInTheSessionsFolder:
+    """A session id names a file; it must not reach outside the sessions folder."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad", ["../escape", "../../etc/x", "a/b", ".hidden", "a" * 129, "a\\b", "s1\x00"])
+    async def test_start_refuses_an_id_that_could_leave_the_folder(self, tmp_path, bad):
+        manager = LifecycleManager(str(tmp_path))
+        with pytest.raises(ValueError):
+            await manager.start_session("neo", session_id=bad)
+        assert not (tmp_path / "hivemind" / "escape.json").exists()
+        assert list((tmp_path / "hivemind" / "sessions").iterdir()) == []
+
+    @pytest.mark.asyncio
+    async def test_resume_reads_nothing_outside_the_folder(self, tmp_path):
+        manager = LifecycleManager(str(tmp_path))
+        outside = tmp_path / "hivemind" / "planted.json"
+        outside.write_text(json.dumps(AgentSession("planted", "neo").to_dict()))
+        assert await manager.resume_session("../planted") is None
+
+    @pytest.mark.asyncio
+    async def test_generated_and_ordinary_ids_still_work(self, manager):
+        generated = await manager.start_session("neo")
+        assert generated.session_id
+        dotted = await manager.start_session("neo", session_id="user-1_a.b")
+        assert dotted.session_id == "user-1_a.b"
+
+
+class TestTerminatedSessionAfterRestart:
+    """A session that ended stays ended when read back from disk."""
+
+    @pytest.mark.asyncio
+    async def test_resume_terminated_from_disk_returns_none(self, tmp_path):
+        mgr1 = LifecycleManager(str(tmp_path))
+        await mgr1.start_session("neo", session_id="s1")
+        await mgr1.end_session("s1")
+
+        mgr2 = LifecycleManager(str(tmp_path))
+        assert await mgr2.resume_session("s1") is None
+        assert mgr2.get_session("s1") is None

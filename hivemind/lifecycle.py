@@ -23,6 +23,7 @@ Hook Points:
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -52,6 +53,19 @@ class HookPoint(str, Enum):
     POST_SHUTDOWN = "post_shutdown"
     ON_ERROR = "on_error"
     ON_RESUME = "on_resume"
+
+
+# A session id names a file under <workspace>/hivemind/sessions/, so it is held
+# to a plain file-name alphabet: an id such as "../../x" would otherwise write
+# and read JSON outside that folder. Generated ids (uuid hex) always pass.
+_SESSION_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}")
+
+
+def is_safe_session_id(session_id: object) -> bool:
+    """True when ``session_id`` can name a session file without leaving the
+    sessions folder: 1-128 characters of letters, digits, ``_``, ``-`` and
+    ``.``, not starting with a dot."""
+    return isinstance(session_id, str) and bool(_SESSION_ID.fullmatch(session_id))
 
 
 # Type for lifecycle hook functions
@@ -139,6 +153,11 @@ class LifecycleManager:
         Start a new agent session. Fires pre/post session start hooks.
         """
         sid = session_id or uuid.uuid4().hex[:16]
+        if not is_safe_session_id(sid):
+            raise ValueError(
+                "session_id must be 1-128 letters, digits, '_', '-' or '.', "
+                "not starting with '.'"
+            )
         session = AgentSession(
             session_id=sid,
             agent_name=agent_name,
@@ -193,7 +212,10 @@ class LifecycleManager:
             await self._fire_hooks(HookPoint.ON_RESUME, session, {})
             return session
 
-        # Try loading from disk
+        # Try loading from disk. An id that could leave the sessions folder
+        # names no session.
+        if not is_safe_session_id(session_id):
+            return None
         path = self._session_dir / f"{session_id}.json"
         if not path.exists():
             return None
@@ -201,6 +223,10 @@ class LifecycleManager:
         try:
             data = json.loads(path.read_text())
             session = AgentSession.from_dict(data)
+            # Ended is ended: an in-memory terminated session is not resumed,
+            # and neither is one read back after a restart.
+            if session.state == SessionState.TERMINATED:
+                return None
             session.state = SessionState.READY
             self._sessions[session_id] = session
             await self._fire_hooks(HookPoint.ON_RESUME, session, {})
