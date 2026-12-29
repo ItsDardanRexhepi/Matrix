@@ -500,16 +500,26 @@ class HivemindOrchestrator:
             payload={"task_id": task.id, "task_type": task_type},
         ))
 
-        # Send to target agent's queue
-        await self.message_bus.send(target_agent, {
-            "task_id": task.id,
-            "type": task_type,
-            "payload": payload,
-        })
+        # A disabled agent is not run: handle_message already honours
+        # agents.<name>.enabled for Morpheus, and delegation ran the agent
+        # regardless. The task fails rather than going to another agent,
+        # since e.g. a security check is not Neo's to run with tools.
+        target = self.agents.get(target_agent)
+        disabled = target is not None and not target.enabled
+
+        # Send to target agent's queue (nothing is queued for a disabled agent)
+        if not disabled:
+            await self.message_bus.send(target_agent, {
+                "task_id": task.id,
+                "type": task_type,
+                "payload": payload,
+            })
 
         # Execute the task via the target agent's ReAct loop
         task.status = TaskStatus.IN_PROGRESS
         try:
+            if disabled:
+                raise RuntimeError(f"agent {target_agent} is disabled")
             result = await self.execute_operation(task_type, payload, target_agent)
             task.status = TaskStatus.COMPLETED
             task.result = result
@@ -558,13 +568,18 @@ class HivemindOrchestrator:
         params: dict,
         agent: str = "neo",
     ) -> ReActResult:
-        """Execute an operation via a specific agent's ReAct loop."""
+        """Execute an operation via a specific agent's ReAct loop.
+
+        The guidance agent (Morpheus) runs without tools here as it does when
+        handle_message invokes it: it advises, it does not execute.
+        """
         prompt = f"Execute this operation: {operation}\nParameters: {json.dumps(params, default=str)}"
+        caps = self.agents.get(agent, AgentCapabilities("neo", AgentRole.EXECUTION, True))
         context = ReActContext(
             agent_name=agent,
             conversation=[Message(role="user", content=prompt)],
-            system_prompt=self.agents.get(agent, AgentCapabilities("neo", AgentRole.EXECUTION, True)).system_prompt,
-            tools_enabled=True,
+            system_prompt=caps.system_prompt,
+            tools_enabled=caps.role != AgentRole.GUIDANCE,
         )
         return await self.react_loop.run(context)
 

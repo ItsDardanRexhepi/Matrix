@@ -416,3 +416,41 @@ class TestHandleMessageSessionLifecycle:
         session = orch.lifecycle.get_session("s1")
         assert session.errors == 1
         assert session.state == SessionState.ERROR
+
+
+class TestDelegationRespectsTheAgent:
+    """Delegation honours an agent's enabled flag and Morpheus's no-tools role."""
+
+    @staticmethod
+    def _loop():
+        loop = MagicMock()
+        loop.get_agent_prompt = MagicMock(return_value="")
+        loop.run = AsyncMock(return_value=ReActResult(
+            response="done", tool_calls=[], iterations=1, provider="mock",
+        ))
+        return loop
+
+    @pytest.mark.asyncio
+    async def test_a_disabled_agent_is_not_run(self, tmp_path):
+        loop = self._loop()
+        orch = HivemindOrchestrator(
+            {"workspace": str(tmp_path), "agents": {"morpheus": {"enabled": False}}}, loop,
+        )
+        task = await orch.delegate_task("security_check", {"x": 1})
+        assert task.target_agent == "morpheus"
+        assert task.status == TaskStatus.FAILED
+        assert "disabled" in task.error
+        loop.run.assert_not_called()
+        assert orch.message_bus.pending_count("morpheus") == 0
+        assert orch.event_bus.get_events(EventType.TASK_FAILED)
+
+    @pytest.mark.asyncio
+    async def test_morpheus_runs_without_tools_and_neo_with(self, tmp_path):
+        loop = self._loop()
+        orch = HivemindOrchestrator({"workspace": str(tmp_path), "agents": {}}, loop)
+        await orch.delegate_task("security_check", {})
+        await orch.delegate_task("bash", {"command": "ls"})
+        (morpheus_ctx,), _ = loop.run.call_args_list[0]
+        (neo_ctx,), _ = loop.run.call_args_list[1]
+        assert (morpheus_ctx.agent_name, morpheus_ctx.tools_enabled) == ("morpheus", False)
+        assert (neo_ctx.agent_name, neo_ctx.tools_enabled) == ("neo", True)
