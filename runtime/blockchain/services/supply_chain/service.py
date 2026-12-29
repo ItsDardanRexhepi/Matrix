@@ -76,6 +76,9 @@ class SupplyChainService:
         self._provenance: dict[str, list[dict[str, Any]]] = {}
         # product_id -> current custody holder
         self._custody: dict[str, str] = {}
+        # batch_id -> {"product_ids": [...], "events": [...]} for batches
+        # track_batch recorded. Process-local, like the two above.
+        self._batches: dict[str, dict[str, Any]] = {}
 
         logger.info(
             "SupplyChainService initialised: network=%s statuses=%d",
@@ -424,6 +427,12 @@ class SupplyChainService:
         event = {
             "id": event_id,
             "event": event_type,
+            # A custom event does not change the product's status, so it
+            # carries the current one forward, as transfer_custody's does.
+            # Without it, track() and transfer_custody() read
+            # chain[-1]["status"] and raised KeyError for the product from the
+            # first logged event on.
+            "status": chain[-1].get("status", "unknown") if chain else "unknown",
             "data": data,
             "handler": handler,
             "timestamp": now,
@@ -446,21 +455,88 @@ class SupplyChainService:
     async def track_batch(
         self, batch_id: str, product_ids: list[str], location: str = "", handler: str = "",
     ) -> dict[str, Any]:
-        """Track a batch of products together."""
-        track_id = f"batch_{uuid.uuid4().hex[:16]}"
+        """Record a batch's location on each of its products' provenance chains.
+
+        This used to mint ``batch_{uuid4}`` and answer ``"status": "tracked"``
+        without writing anything or looking the ids up, so a batch of ids that
+        name no product was "tracked" too, and the dispatcher attested it.
+
+        Each registered product's chain now gains one hash-linked
+        ``batch_tracked`` event (read back by ``track()``), the batch's
+        membership is kept (``get_batch``), and ids that are not registered
+        products are named in ``not_found``. A batch with no registered product
+        records nothing and answers ``not_found``. Pinned by
+        tests/test_a_batch_tracked_is_on_its_products_chains.py.
+        """
+        if not batch_id:
+            raise ValueError("batch_id is required")
         now = int(time.time())
-        record: dict[str, Any] = {
-            "id": track_id,
+        tracked: list[str] = []
+        not_found: list[str] = []
+        events: list[dict[str, Any]] = []
+
+        for product_id in list(dict.fromkeys(product_ids or [])):
+            product = await self._registry.get_product(product_id)
+            chain = self._provenance.get(product_id)
+            if product.get("status") == "error" or not chain:
+                not_found.append(product_id)
+                continue
+            event = {
+                "event": "batch_tracked",
+                "status": chain[-1].get("status", "unknown"),
+                "batch_id": batch_id,
+                "location": location,
+                "handler": handler,
+                "timestamp": now,
+                "hash": self._compute_event_hash(
+                    product_id, f"batch:{batch_id}:{location}", now
+                ),
+                "previous_hash": chain[-1].get("hash"),
+            }
+            chain.append(event)
+            tracked.append(product_id)
+            events.append({"product_id": product_id, **event})
+
+        if not tracked:
+            return {
+                "status": "not_found",
+                "batch_id": batch_id,
+                "tracked_products": [],
+                "not_found": not_found,
+                "error": "none of the batch's product ids is a registered product; nothing was recorded",
+            }
+
+        batch = self._batches.setdefault(batch_id, {"product_ids": [], "events": []})
+        for product_id in tracked:
+            if product_id not in batch["product_ids"]:
+                batch["product_ids"].append(product_id)
+        batch["events"].extend(events)
+
+        logger.info(
+            "Batch tracked: batch=%s products=%d not_found=%d",
+            batch_id, len(tracked), len(not_found),
+        )
+        return {
             "status": "tracked",
             "batch_id": batch_id,
-            "product_ids": product_ids,
-            "product_count": len(product_ids),
+            "tracked_products": tracked,
+            "not_found": not_found,
+            "product_count": len(tracked),
             "location": location,
             "handler": handler,
             "tracked_at": now,
         }
-        logger.info("Batch tracked: id=%s products=%d", track_id, len(product_ids))
-        return record
+
+    def get_batch(self, batch_id: str) -> dict[str, Any] | None:
+        """The batch ``track_batch`` recorded, or None."""
+        batch = self._batches.get(batch_id)
+        if batch is None:
+            return None
+        return {
+            "batch_id": batch_id,
+            "product_ids": list(batch["product_ids"]),
+            "events": [dict(e) for e in batch["events"]],
+        }
 
     async def verify_authenticity(
         self, product_id: str, verifier: str = "",
